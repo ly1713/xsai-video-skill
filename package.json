@@ -1,6 +1,6 @@
 {
   "name": "@xingsuan/xsai-video-skill",
-  "version": "1.4.0",
+  "version": "1.4.1",
   "private": false,
   "type": "module",
   "description": "星算外部视频 Skill：异步视频生成、参考素材与任务管理。",
