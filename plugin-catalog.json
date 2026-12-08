@@ -8,10 +8,10 @@
   "auth": "oauth",
   "icon_url": "/images/desktop/xsai-video-skill.png",
   "version": "1.4.0",
-  "repository": "lianying1716/xsai-video-skill",
+  "repository": "ly1713/xsai-video-skill",
   "git_ref": "v1.4.0",
   "install_payload": {
-    "repo": "lianying1716/xsai-video-skill",
+    "repo": "ly1713/xsai-video-skill",
     "path": ".",
     "files": [
       "SKILL.md",
