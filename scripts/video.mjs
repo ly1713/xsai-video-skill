@@ -3,7 +3,7 @@ import crypto from "node:crypto";
 import fs from "node:fs/promises";
 import path from "node:path";
 import process from "node:process";
-import { fileURLToPath } from "node:url";
+import { fileURLToPath, pathToFileURL } from "node:url";
 import { createExternalSkillRuntime } from "../runtime/runtime.mjs";
 
 const CLIENT_ID = "xsai-external-skills";
@@ -35,15 +35,35 @@ const MIME_BY_EXTENSION = Object.freeze({
   ".mp4": "video/mp4", ".mov": "video/quicktime", ".webm": "video/webm",
   ".aac": "audio/aac", ".m4a": "audio/x-m4a", ".mp3": "audio/mpeg", ".ogg": "audio/ogg", ".wav": "audio/wav"
 });
+const BOOLEAN_FLAGS = new Set(["confirm-spend", "wait"]);
+// `--confirm-spend=false` 必须真的等于 false。以前这一支被 `--x=y` 的通用分支吃掉，
+// 存进 args 的是字符串 "false" —— 在 JS 里是真值，于是「关掉费用确认」的写法反而
+// 绕过了确认，`--wait=false` 也会反过来触发 --wait。布尔标志只认这几种写法。
+const FALSE_LITERALS = new Set(["false", "0", "no", "off"]);
+const TRUE_LITERALS = new Set(["true", "1", "yes", "on"]);
+function booleanValue(raw, flag) {
+  const text = String(raw).trim().toLowerCase();
+  if (TRUE_LITERALS.has(text)) return true;
+  if (FALSE_LITERALS.has(text)) return false;
+  throw Object.assign(new Error(`--${flag} 只接受 true/false，收到 ${JSON.stringify(raw)}`), { code: "invalid_request" });
+}
 function parseVideoArgs(argv) {
   const args = { _: [] };
   for (let i = 0; i < argv.length; i += 1) {
     const token = String(argv[i]);
     if (!token.startsWith("--")) { args._.push(token); continue; }
     const body = token.slice(2); const equal = body.indexOf("=");
-    if (["confirm-spend", "wait"].includes(body)) args[body] = true;
-    else if (equal >= 0) args[body.slice(0, equal)] = body.slice(equal + 1);
-    else args[body] = argv[i + 1] && !String(argv[i + 1]).startsWith("--") ? argv[++i] : true;
+    const name = equal >= 0 ? body.slice(0, equal) : body;
+    if (BOOLEAN_FLAGS.has(name)) {
+      if (equal >= 0) { args[name] = booleanValue(body.slice(equal + 1), name); continue; }
+      const next = argv[i + 1] === undefined ? undefined : String(argv[i + 1]).trim().toLowerCase();
+      if (next !== undefined && (TRUE_LITERALS.has(next) || FALSE_LITERALS.has(next))) {
+        args[name] = booleanValue(argv[++i], name); continue;
+      }
+      args[name] = true; continue;
+    }
+    if (equal >= 0) { args[name] = body.slice(equal + 1); continue; }
+    args[name] = argv[i + 1] && !String(argv[i + 1]).startsWith("--") ? argv[++i] : true;
   }
   args.command = args._[0] || "help"; args.subcommand = args._[1] || ""; return args;
 }
@@ -58,7 +78,14 @@ function profileFor(profiles, model) { return profiles.find((item) => item.model
 function buildVideoRequest(args, { profiles = [] } = {}) {
   const prompt = String(args.prompt || "").trim(); if (!prompt) throw Object.assign(new Error("缺少 --prompt"), { code: "invalid_request" });
   if (["api-key", "api_key", "provider-id", "channel-id", "group-id"].some((key) => Object.hasOwn(args, key))) throw Object.assign(new Error("外部 Skill 不接受内部凭据或路由参数"), { code: "unsupported_option" });
-  const duration = Math.max(1, Number(args.duration || 8));
+  // duration 以前只做 Math.max(1, Number(...))：传 "abc" 得到 NaN 并被 JSON 序列化成
+  // null（服务端看到的是「没填时长」），传 8.5 原样发出去，传 -5 被悄悄夹成 1 ——
+  // 三种都该在本地就报错，而不是让用户以为设置生效了。
+  const rawDuration = args.duration === undefined || args.duration === true ? 8 : args.duration;
+  const duration = Number(rawDuration);
+  if (!Number.isFinite(duration) || !Number.isInteger(duration) || duration < 1) {
+    throw Object.assign(new Error(`--duration 必须是大于 0 的整数秒，收到 ${JSON.stringify(args.duration)}`), { code: "invalid_request" });
+  }
   if (duration > 8 && !args["confirm-spend"]) throw Object.assign(new Error("长视频需要明确费用确认"), { code: "spend_confirmation_required" });
   const choice = chooseVideoModel({ prompt, model: args.model }); const profile = profileFor(profiles, choice.model);
   const strategy = profile?.prompt_strategy ? `\n\n模型专用制作约束：${profile.prompt_strategy}` : "";
@@ -189,5 +216,14 @@ async function main(argv = process.argv.slice(2), fetchImpl = globalThis.fetch, 
   if (args.command === "watch") { const jobId = args._[1]; return watchStatuses({ ...watchOptions, jobId, timeoutMs: Math.max(1, Number(args.timeout || 900)) * 1000, initialDelayMs: Math.max(0, Number(args["initial-delay"] ?? 30)) * 1000, fetchStatus: () => authorizedRequest(`/v1/videos/${encodeURIComponent(jobId)}`, { fetchImpl }) }); }
   throw Object.assign(new Error("未知命令"), { code: "invalid_request" });
 }
-export { buildVideoRequest, chooseVideoModel, main, normalizeVideoError, parseVideoArgs, prepareVideoReferences, uploadReference, watchStatuses };
-if (import.meta.url === `file://${process.argv[1]}`) main().then((result) => process.stdout.write(`${JSON.stringify(result)}\n`)).catch((error) => { process.stderr.write(`${JSON.stringify(normalizeVideoError(error))}\n`); process.exitCode = 1; });
+export { buildVideoRequest, chooseVideoModel, main, normalizeVideoError, parseVideoArgs, prepareVideoReferences, uploadReference, watchStatuses, isDirectRun };
+// 入口判断必须走 pathToFileURL：`file://${process.argv[1]}` 只在「纯 ASCII、无空格、
+// POSIX 绝对路径」下才碰巧成立。含空格或中文时 import.meta.url 是百分号编码的
+// (%20)，Windows 上 argv[1] 是 C:\... 而 import.meta.url 是 file:///C:/... ——
+// 两种情况都不相等，main() 一行不执行、退出码还是 0，技能表现为「静默失效」。
+function isDirectRun() {
+  const entry = process.argv[1];
+  if (!entry) return false;
+  try { return import.meta.url === pathToFileURL(entry).href; } catch { return false; }
+}
+if (isDirectRun()) main().then((result) => process.stdout.write(`${JSON.stringify(result)}\n`)).catch((error) => { process.stderr.write(`${JSON.stringify(normalizeVideoError(error))}\n`); process.exitCode = 1; });

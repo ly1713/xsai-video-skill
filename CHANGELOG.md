@@ -40,3 +40,17 @@ Shared suite OAuth runtime, one shared permission grant, and crash-safe refresh 
 - 首次发布独立 GitHub 仓库版本。
 - 支持视频模型路由、异步任务、轮询、取消、素材上传和下载。
 - 内置 runtime 与视频模型画像。
+
+## 未发布（fix/entry-guard-and-flags）
+
+- **修掉含空格、中文安装路径下技能静默失效**：入口判断用的是 `file://${process.argv[1]}`，
+  含空格时 `import.meta.url` 是百分号编码的 `%20`，两者永不相等，`main()` 一行不执行、
+  退出码还是 0。Windows 上 `C:\...` 与 `file:///C:/...` 同样不相等，按此推理该技能在 Windows
+  上完全不可用。改用 `pathToFileURL(process.argv[1]).href`，与 `xsai-search` 保持一致。
+- **`--confirm-spend=false` 曾能绕过长视频费用确认**：`--x=y` 通用分支存的是字符串 `"false"`，
+  在 JS 里是真值，于是「显式关掉确认」反而通过了 9 秒以上的费用校验。现在布尔标志只接受
+  `true/false/1/0/yes/no/on/off`，其它值报 `invalid_request`。`--wait=false` 同源问题一并修掉。
+- **`--duration` 参加本地整数校验**：以前 `--duration abc` 得到 `NaN` 并被序列化成 `null`
+  （服务端视为「没填时长」），`8.5` 原样发出，`-5` / `0` 被悄悄夹成 1。现在要求大于 0 的整数秒。
+- 新增 `test/cli-contract.test.mjs`（11 个用例），覆盖三个坑以及轮询超时的 `job_id` /
+  `resume_command` 契约；`npm test` 可直接复跑。
