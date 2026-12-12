@@ -68,7 +68,7 @@ function parseVideoArgs(argv) {
   args.command = args._[0] || "help"; args.subcommand = args._[1] || ""; return args;
 }
 function chooseVideoModel({ prompt = "", model = "" } = {}) {
-  if (model) return { model: String(model), reason: "用户指定模型" };
+  if (model && model !== "auto") return { model: String(model), reason: "用户指定模型" };
   const text = String(prompt);
   if (/(首帧|尾帧|分镜|转场|storyboard|first.?frame|last.?frame)/i.test(text)) return { model: "seedance-2.0", reason: "任务强调分镜或首尾帧" };
   if (/(对白|台词|环境声|音效|dialogue|sound|voice)/i.test(text)) return { model: "minimax-h3", reason: "任务强调对白或声音" };
@@ -201,12 +201,13 @@ async function main(argv = process.argv.slice(2), fetchImpl = globalThis.fetch, 
   if (args.command === "cancel") return apiRequest(`/v1/videos/${encodeURIComponent(args._[1] || "")}/cancel`, { method: "POST", token, body: {}, fetchImpl });
   if (args.command === "download") return downloadJob(args._[1], args.output, fetchImpl);
   const profiles = await readProfiles();
+  const headers = !args.model || args.model === "auto" ? { "x-xsai-media-routing": "auto" } : {};
   if (args.command === "create") {
     const request = buildVideoRequest(args, { profiles }); delete request._meta;
     Object.assign(request, await prepareVideoReferences(args, token, fetchImpl));
     const capability = await apiRequest(`/v1/videos/capabilities?model=${encodeURIComponent(request.model)}`, { token, fetchImpl });
     if (!Array.isArray(capability?.data) || !capability.data.some((item) => String(item?.id || "") === request.model && item.available !== false)) throw Object.assign(new Error("当前授权下模型不可用"), { code: "model_unavailable" });
-    const created = await apiRequest("/v1/videos", { method: "POST", token, body: request, fetchImpl });
+    const created = await apiRequest("/v1/videos", { method: "POST", token, headers, body: request, fetchImpl });
     if (!args.wait) return created;
     const jobId = created?.id || created?.job_id || created?.request_id;
     if (!jobId) throw Object.assign(new Error("视频任务缺少任务 ID，无法等待"), { code: "submission_unknown" });

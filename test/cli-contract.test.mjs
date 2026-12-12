@@ -141,3 +141,10 @@ test("轮询命中终态就立刻返回，不再继续查", async () => {
   assert.equal(status.status, "succeeded");
   assert.equal(polls, 1);
 });
+
+test("自动档使用真实首选模型，手动档保持指定值", () => {
+  const prompt = "fixture";
+  assert.equal(buildVideoRequest({ prompt, model: "auto" }).model, buildVideoRequest({ prompt }).model);
+  assert.notEqual(buildVideoRequest({ prompt, model: "auto" }).model, "auto");
+  assert.equal(buildVideoRequest({ prompt, model: "manual" }).model, "manual");
+});
