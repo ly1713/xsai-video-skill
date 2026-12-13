@@ -207,6 +207,7 @@ async function main(argv = process.argv.slice(2), fetchImpl = globalThis.fetch, 
     Object.assign(request, await prepareVideoReferences(args, token, fetchImpl));
     const capability = await apiRequest(`/v1/videos/capabilities?model=${encodeURIComponent(request.model)}`, { token, fetchImpl });
     if (!Array.isArray(capability?.data) || !capability.data.some((item) => String(item?.id || "") === request.model && item.available !== false)) throw Object.assign(new Error("当前授权下模型不可用"), { code: "model_unavailable" });
+    headers["Idempotency-Key"] = crypto.randomUUID();
     const created = await apiRequest("/v1/videos", { method: "POST", token, headers, body: request, fetchImpl });
     if (!args.wait) return created;
     const jobId = created?.id || created?.job_id || created?.request_id;
