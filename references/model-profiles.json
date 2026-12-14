@@ -1,6 +1,609 @@
 {
-  "minimax-h3": {"media_type":"video","prompt_strategy":"主体→动作→镜头→时间线→声音→结尾；对白和环境声绑定到具体时间段。","strengths":["对白和环境声的结构化描述","单镜头导演简报"],"weaknesses":["时长和参考素材以实时能力卡为准"],"supported_inputs":["text_prompt","reference_image","reference_audio"]},
-  "omni": {"media_type":"video","prompt_strategy":"先选择一种主控制方式，再写动作和镜头；避免首帧、参考视频和强文字要求互相冲突。","strengths":["多模态参考探索"],"weaknesses":["当前星算侧能力标记为未验证，不默认推荐"],"supported_inputs":["text_prompt","reference_image","reference_video","reference_audio"],"evidence_level":"unverified"},
-  "seedance-2.0": {"media_type":"video","prompt_strategy":"按分镜写主体、镜头运动、时间线和转场；首帧/尾帧成对提供，并说明每个参考素材的职责。","strengths":["分镜和镜头运动","首尾帧叙事控制","参考素材导演式编排"],"weaknesses":["素材数量、时长和音频组合以实时能力卡为准"],"supported_inputs":["text_prompt","reference_image","reference_video","reference_audio","first_frame","last_frame"]},
-  "seedance2.5": {"media_type":"video","prompt_strategy":"先给出时间线和镜头节奏，再说明主体动作与声音；需要稳定开收帧时优先使用成对首尾帧。","strengths":["复杂时间线和镜头节奏"],"weaknesses":["具体参数和可用素材以实时能力卡为准"],"supported_inputs":["text_prompt","reference_image","reference_video","reference_audio","first_frame","last_frame"]}
+  "schema_version": 2,
+  "updated_at": "2026-12-14",
+  "models": {
+    "seedance2.5": {
+      "media_type": "video",
+      "display_name": "Seedance 2.5 卡脸（30秒 720p）",
+      "provider": "字节跳动",
+      "family": "seedance-2.5",
+      "evidence_level": "documented",
+      "positioning": "30 秒长镜头叙事与海量多模态参考旗舰（¥9/条），电影感、物理动作与跨镜头一致性极强（含真人脸参考易卡审）。",
+      "best_for": [
+        "16–30 秒一镜到底长视频或连续剧情短片",
+        "需要大量参考素材联合控制（最多 30 图 + 10 视频 + 10 音频）",
+        "非真人角色/动画/商品的高一致性商业大片与动作物理戏",
+        "480p/720p/1080p 档带首尾帧的叙事控制（4K 档不支持首尾帧）"
+      ],
+      "avoid_when": [
+        "上传清晰真人正脸/网红/演员照片作为参考（极易触发 FaceGuard 卡脸风控，请改用 seedance2.5-noface 或 seedance-2.0-noface）",
+        "4K 档同时使用首尾帧（4K 档不支持 first_image_url/last_image_url）",
+        "只是低预算先试构图与运镜（先用 ¥2.9 的 seedance-2.0-mini 跑通后再切 2.5）"
+      ],
+      "official_usage_logic": {
+        "prompt_formula": "[全局风格与@参考素材职责] + [主体] + [分段时间戳动作/事件] + [场景环境] + [单一清晰运镜] + [同步对白/音效]",
+        "key_rules": [
+          "字节官方建议把提示词当导演简报：先交代每份参考素材负责什么、不负责什么（例如参考图只借服装，参考视频只借运镜）。",
+          "超过 15 秒的长视频按时间段拆写起承转合，避免只写一句笼统描述。",
+          "每镜保持单一清晰的运镜方向，不要塞入互相打架的推拉摇移指令。",
+          "原生音画同步，直接在提示词写清对白、音色、环境音和配乐。"
+        ]
+      },
+      "community_feedback": {
+        "praised": [
+          "30 秒单条成片和超长时序一致性大幅减少角色中途变异或凭空刷出物体的毛病",
+          "碰撞、流体、粒子和高速动作物理表现比 2.0 更稳",
+          "口型与环境声同步度高，商业广告与分镜预演口碑极佳"
+        ],
+        "pitfalls": [
+          "真实人脸参考图频繁触发卡脸安全拦截",
+          "参考视频的运镜与文字指令互相矛盾时容易出现画面抽搐或鬼畜过渡",
+          "长时长和高分辨率排队耗时明显长于 mini/omni"
+        ],
+        "pro_tips": [
+          "社区黄金工作流：先用 seedance-2.0-mini（¥2.9）低价抽卡定好提示词和镜头节奏，再切到 seedance2.5（¥9）出 30 秒最终版"
+        ]
+      },
+      "routing_signals": {
+        "tier_rank": 100,
+        "max_seconds": 30,
+        "supports_real_human_face": false,
+        "avoid_real_human_face": true,
+        "supports_audio_reference": true,
+        "supports_first_last_frame": true,
+        "max_images": 30,
+        "max_videos": 10,
+        "max_audios": 10,
+        "cost_tier": "premium"
+      },
+      "prompt_strategy": "按「全局风格与素材职责 → 主体 → 分段时间线动作 → 场景 → 单一运镜 → 同步音频」写导演简报；真人脸参考换 noface 通道。",
+      "strengths": ["4–30 秒单条长镜头", "最高 30 图 + 10 视频 + 10 音频联合控制", "跨镜头角色/商品一致性与物理质感"],
+      "weaknesses": ["含真人照片易卡脸拦截", "4K 档不支持首尾帧", "价格较高，不适合盲目抽草稿"],
+      "supported_inputs": ["text_prompt", "reference_image", "reference_video", "reference_audio", "first_frame", "last_frame"]
+    },
+    "seedance2.5-noface": {
+      "media_type": "video",
+      "display_name": "Seedance 2.5 不卡脸（720p 多模态）",
+      "provider": "字节跳动",
+      "family": "seedance-2.5",
+      "evidence_level": "documented",
+      "positioning": "30 秒长镜头 + 30图/10视/10音多模态旗舰的不卡脸通道（¥12/条），专为真人头像/口播/代言人设计。",
+      "best_for": [
+        "上传真人照片、人像参考、主播/代言人并生成 4–30 秒高一致性长视频",
+        "真人出镜带超多参考图（30 张）、参考视频（10 个）、参考音频（10 个）的商业短片"
+      ],
+      "avoid_when": [
+        "需要首尾帧（first_image_url/last_image_url）控制（注意：该模型 480p/720P/1080p/4K 全档位均不支持首尾帧！既要不卡脸又要首尾帧请选 seedance-2.0-noface）",
+        "不含真人参考的纯风景/动画/物品（用 seedance2.5 可省 ¥3 且支持首尾帧）"
+      ],
+      "official_usage_logic": {
+        "prompt_formula": "[全局风格与@参考素材职责] + [人物/主体] + [分段时间线动作] + [场景环境] + [单一清晰运镜] + [同步音频]",
+        "key_rules": [
+          "全档位不支持首尾帧，请通过参考图（images）+ 分段时间线提示词控制起止画面。",
+          "星算站内 720p 档位参数名为大写 720P（CLI 会自动规范大小写）。",
+          "同样遵循素材职责分明与单一运镜原则。"
+        ]
+      },
+      "community_feedback": {
+        "praised": [
+          "稳定绕开真人面部风控拦截，人像保持度与 30 秒叙事连贯性都在线"
+        ],
+        "pitfalls": [
+          "很多用户误以为它和 seedance2.5 一样支持首尾帧，实际四个档位都不支持首尾帧",
+          "720p 档在站内接口必须传大写 720P，手写小写会撞档位校验",
+          "¥12/条 全站单价最高，建议先验证好提示词再跑"
+        ],
+        "pro_tips": [
+          "真人带首尾帧请选 seedance-2.0-noface（480p/720p 档）；真人不要首尾帧直接用它做 30 秒长镜头"
+        ]
+      },
+      "routing_signals": {
+        "tier_rank": 95,
+        "max_seconds": 30,
+        "supports_real_human_face": true,
+        "avoid_real_human_face": false,
+        "supports_audio_reference": true,
+        "supports_first_last_frame": false,
+        "max_images": 30,
+        "max_videos": 10,
+        "max_audios": 10,
+        "cost_tier": "premium"
+      },
+      "prompt_strategy": "声明参考人像与素材职责，按时间段拆写动作和运镜与音频；不要传首尾帧，用参考图代替。",
+      "strengths": ["真人照片不卡脸", "4–30 秒长镜头 + 30 图/10 视/10 音", "支持 480p/720P/1080p/4K 全档位"],
+      "weaknesses": ["全档位不支持首尾帧", "单次费用较高（¥12/条）"],
+      "supported_inputs": ["text_prompt", "reference_image", "reference_video", "reference_audio"]
+    },
+    "seedance-2.0": {
+      "media_type": "video",
+      "display_name": "Seedance 2.0 卡脸（9图）",
+      "provider": "字节跳动",
+      "family": "seedance-2.0",
+      "evidence_level": "documented",
+      "positioning": "经典 4–15 秒电影感分镜与首尾帧主力（¥8.7/条），动作与物理执行稳健（含真人脸易卡审）。",
+      "best_for": [
+        "4–15 秒动作戏、复杂粒子/碰撞物理与电影感镜头",
+        "480p/720p 档首尾帧转场（注意首尾帧与参考素材互斥）",
+        "非真人角色的 9 图 + 3 视频 + 3 音频分镜编排"
+      ],
+      "avoid_when": [
+        "参考图含真人照片（改用 seedance-2.0-noface 或 seedance2.5-noface）",
+        "时长需要超过 15 秒（改用 seedance2.5 或 omni 720p）",
+        "在 1080p 档传首尾帧或超 5 张参考图（1080p 档上限 5 图且不支持首尾帧）",
+        "在 480p 档只传单张首帧或单张尾帧（480p 档首尾帧必须成对同时提供）"
+      ],
+      "official_usage_logic": {
+        "prompt_formula": "[风格与素材职责] + [主体] + [核心动作与物理变化] + [场景] + [清晰单运镜] + [声音]",
+        "key_rules": [
+          "首尾帧与参考素材（images/videos/audios）二选一，不可同时传递。",
+          "1080p 档不支持首尾帧且最多 5 张图；480p 档首尾帧必须两个一起给。"
+        ]
+      },
+      "community_feedback": {
+        "praised": [
+          "动作执行干净利落，硬物理与粒子效果稳定"
+        ],
+        "pitfalls": [
+          "单价 ¥8.7 与 seedance2.5（¥9）只差 ¥0.3，但上限仅 15 秒和 9 图；如果不需要专门 2.0 口味，2.5 性价比往往更高",
+          "真人人脸极易被卡审核"
+        ],
+        "pro_tips": [
+          "需要 720p 首尾帧或既定 2.0 分镜风格且无真人脸时使用"
+        ]
+      },
+      "routing_signals": {
+        "tier_rank": 75,
+        "max_seconds": 15,
+        "supports_real_human_face": false,
+        "avoid_real_human_face": true,
+        "supports_audio_reference": true,
+        "supports_first_last_frame": true,
+        "max_images": 9,
+        "max_videos": 3,
+        "max_audios": 3,
+        "cost_tier": "standard"
+      },
+      "prompt_strategy": "分镜式写出主体、动作、清晰运镜与声音；480p 首尾帧必须成对给，且不与参考素材混用。",
+      "strengths": ["4–15 秒分镜与硬物理动作", "480p/720p 首尾帧控制"],
+      "weaknesses": ["含真人脸易卡审", "1080p 不支持首尾帧且上限 5 图", "与 2.5 差价很小但上限更低"],
+      "supported_inputs": ["text_prompt", "reference_image", "reference_video", "reference_audio", "first_frame", "last_frame"]
+    },
+    "seedance-2.0-noface": {
+      "media_type": "video",
+      "display_name": "Seedance 2.0 不卡脸（9图3音）",
+      "provider": "字节跳动",
+      "family": "seedance-2.0",
+      "evidence_level": "documented",
+      "positioning": "4–15 秒不卡真人脸且支持首尾帧（480p/720p 档）的独特通道（¥9.9/条）。",
+      "best_for": [
+        "上传真人照片/人像且需要首尾帧精确转场（选 480p 或 720p 档，补齐了 2.5-noface 不支持首尾帧的缺口！）",
+        "4–15 秒不卡脸多模态参考短片（最多 9 图 + 3 视频 + 3 音频）"
+      ],
+      "avoid_when": [
+        "在 1080p 档传首尾帧或超 5 张图（1080p 档不支持首尾帧且最多 5 图）",
+        "需要 16–30 秒长镜头且无需首尾帧（改用 seedance2.5-noface）",
+        "首尾帧与参考素材同时传入（两者二选一）"
+      ],
+      "official_usage_logic": {
+        "prompt_formula": "[风格与素材职责] + [主体人物] + [核心动作] + [场景] + [清晰单运镜] + [音频]",
+        "key_rules": [
+          "首尾帧仅在 480p/720p 档可用，且不能与 images/videos/audios 同时提交。",
+          "1080p 档仅支持最多 5 张参考图。"
+        ]
+      },
+      "community_feedback": {
+        "praised": [
+          "目前兼顾「不卡真人脸」和「支持首尾帧」的唯一 Seedance 通道（720p/480p 档）"
+        ],
+        "pitfalls": [
+          "1080p 档切勿同时传首尾帧，会触发前置/站内报错"
+        ],
+        "pro_tips": [
+          "真人角色首尾帧转场选 seedance-2.0-noface --resolution 720p；真人无首尾帧长镜头选 seedance2.5-noface"
+        ]
+      },
+      "routing_signals": {
+        "tier_rank": 85,
+        "max_seconds": 15,
+        "supports_real_human_face": true,
+        "avoid_real_human_face": false,
+        "supports_audio_reference": true,
+        "supports_first_last_frame": true,
+        "max_images": 9,
+        "max_videos": 3,
+        "max_audios": 3,
+        "cost_tier": "premium"
+      },
+      "prompt_strategy": "写清真人角色特征、动作变化与运镜；首尾帧走 480p/720p 且不混传参考素材。",
+      "strengths": ["真人照片不卡脸", "480p/720p 档支持首尾帧", "支持 9 图 + 3 视频 + 3 音频"],
+      "weaknesses": ["1080p 不支持首尾帧且图上限 5 张", "不支持 16–30 秒"],
+      "supported_inputs": ["text_prompt", "reference_image", "reference_video", "reference_audio", "first_frame", "last_frame"]
+    },
+    "seedance-2.0-fast": {
+      "media_type": "video",
+      "display_name": "Seedance 2.0 快速（4–15 秒 / 480p-720p）",
+      "provider": "字节跳动",
+      "family": "seedance-2.0",
+      "evidence_level": "documented",
+      "positioning": "中低价快速出片版（¥4.9/条，480p/720p），适合比稿演示与快速交付。",
+      "best_for": [
+        "480p/720p 社媒竖屏短片或快速客户预览比稿",
+        "中等预算下需要首尾帧或 9图3视3音 的 Seedance 动效"
+      ],
+      "avoid_when": [
+        "需要 1080p/4K 高清画质（改用 seedance2.5 / seedance-2.0 / omni）",
+        "纯低价测试草稿（用更便宜的 seedance-2.0-mini ¥2.9 或 omni ¥2.43 更省）",
+        "首尾帧与参考素材混用（二选一）"
+      ],
+      "official_usage_logic": {
+        "prompt_formula": "[风格与素材职责] + [主体] + [核心动作] + [场景] + [清晰运镜] + [声音]",
+        "key_rules": [
+          "仅支持 480p 与 720p 两档（4–15 秒）；首尾帧与参考素材互斥。"
+        ]
+      },
+      "community_feedback": {
+        "praised": [
+          "比标准 2.0 便宜近半且速度更快，适合常规 720p 交付"
+        ],
+        "pitfalls": [
+          "社区普遍认为纯试错阶段 mini（¥2.9）性价比已反超 fast，除非确定要 fast 的 720p 成品观感"
+        ],
+        "pro_tips": [
+          "抽草稿用 mini，要 720p 较快交付用 fast，要 1080p/30s 用 2.5"
+        ]
+      },
+      "routing_signals": {
+        "tier_rank": 65,
+        "max_seconds": 15,
+        "supports_real_human_face": false,
+        "avoid_real_human_face": true,
+        "supports_audio_reference": true,
+        "supports_first_last_frame": true,
+        "max_images": 9,
+        "max_videos": 3,
+        "max_audios": 3,
+        "speed_tier": "fast",
+        "cost_tier": "mid"
+      },
+      "prompt_strategy": "精简清晰描述主体、核心动作、单运镜与声音；只用 480p/720p。",
+      "strengths": ["比标准版快且价格减半（¥4.9/条）", "支持首尾帧与 9图3视3音"],
+      "weaknesses": ["最高仅 720p", "纯草稿试错不如 mini 省钱"],
+      "supported_inputs": ["text_prompt", "reference_image", "reference_video", "reference_audio", "first_frame", "last_frame"]
+    },
+    "seedance-2.0-mini": {
+      "media_type": "video",
+      "display_name": "Seedance 2.0 迷你（4–15 秒 / 480p-720p）",
+      "provider": "字节跳动",
+      "family": "seedance-2.0",
+      "evidence_level": "documented",
+      "positioning": "Seedance 家族最低价极速草稿与抽卡机（¥2.9/条，速度约快 2 倍），用来验证运镜和提示词再切旗舰出片。",
+      "best_for": [
+        "低成本快速测试提示词、验证运镜轨迹与构图节奏",
+        "多方案批量抽卡比稿（480p/720p，4–15 秒，支持首尾帧与 9图3视3音）"
+      ],
+      "avoid_when": [
+        "直接交付 1080p/4K 商业精修大片（像素锐度与精细纹理不如 2.0 1080p / 2.5）",
+        "首尾帧与参考素材同时传入（二选一）"
+      ],
+      "official_usage_logic": {
+        "prompt_formula": "[风格与素材职责] + [主体] + [动作] + [场景] + [单一运镜] + [声音]",
+        "key_rules": [
+          "保持与 Seedance 2.5 相同的结构化提示词格式，方便验证通过后零改动升级到 2.5 渲染终版。"
+        ]
+      },
+      "community_feedback": {
+        "praised": [
+          "出片速度约快 2 倍、价格仅旗舰约 1/3，动效方向保持得意外靠谱",
+          "社区公认最省钱的“先草稿后终版”第一步模型"
+        ],
+        "pitfalls": [
+          "720p 精细纹理和复杂远景细节明显不及 2.5/2.0 1080p"
+        ],
+        "pro_tips": [
+          "抽卡确定理想提示词后，原样换 --model seedance2.5 出最终成品"
+        ]
+      },
+      "routing_signals": {
+        "tier_rank": 70,
+        "max_seconds": 15,
+        "supports_real_human_face": false,
+        "avoid_real_human_face": true,
+        "supports_audio_reference": true,
+        "supports_first_last_frame": true,
+        "max_images": 9,
+        "max_videos": 3,
+        "max_audios": 3,
+        "speed_tier": "fast",
+        "is_draft_friendly": true,
+        "cost_tier": "budget"
+      },
+      "prompt_strategy": "沿用 Seedance 导演简报写法测试运镜与构图，满意后直接换 seedance2.5 渲染终版。",
+      "strengths": ["价格低（¥2.9/条）且速度约快 2 倍", "支持首尾帧与完整多模态参考", "提示词可直接复用升级 2.5"],
+      "weaknesses": ["最高 720p，细节锐度不如旗舰版"],
+      "supported_inputs": ["text_prompt", "reference_image", "reference_video", "reference_audio", "first_frame", "last_frame"]
+    },
+    "minimax-h3": {
+      "media_type": "video",
+      "display_name": "Minimax H3",
+      "provider": "MiniMax",
+      "family": "minimax-h",
+      "evidence_level": "documented",
+      "positioning": "人物微表情、自然演技、对白口型与原生立体声王者，电商商品物理质感极稳（¥5/条，支持 2K）。",
+      "best_for": [
+        "人物近景表演、眼神交流、微笑等细腻微表情（不显僵硬恐怖谷）",
+        "含清晰中文/英文对白、口型同步与立体声环境音效/配乐的短片",
+        "电商商品质感与物理展示（织物垂坠、液体流动、玻璃重量感、机械回弹）",
+        "2K / 768P 高性价比原生带声视频（¥5/条）"
+      ],
+      "avoid_when": [
+        "单条视频需要超过 15 秒（上限 15 秒，长视频选 seedance2.5 或 omni 720p）",
+        "使用「标准」档却传了首尾帧或参考视频（标准档不支持首尾帧和 videos！要传请用 2K 或 768P 档）",
+        "复杂多人近身肢体打斗交互（容易穿模）",
+        "同时传首尾帧与参考素材（2K/768P 档两者二选一）"
+      ],
+      "official_usage_logic": {
+        "prompt_formula": "1. 参考素材说明（@image1/@audio1 职责）\\n2. 核心创意概述\\n3. 分镜时间线（景别运镜 + 物理动作动词 + 节奏副词 + 绑定到时间段的对白/环境声）",
+        "key_rules": [
+          "MiniMax H3 官方强推三段式写法：把参考素材声明、核心创意、分镜时间线分开写，避免糊成一整段导致素材串味。",
+          "用具体物理动词与受力描述（如「衣摆随惯性甩动、鞋底压弯草叶」）代替空泛画质词（如 8k、masterpiece）。",
+          "用节奏词（slowly、in extreme slow motion、abruptly）精准控制物理运动速度。",
+          "2K/768P 档大小写敏感（须传 2K 或 768P），且首尾帧与参考素材二选一。"
+        ]
+      },
+      "community_feedback": {
+        "praised": [
+          "人物演技、眨眼与微表情公认领先，不像部分模型像“木偶”",
+          "原生立体声音画同步一步到位，省掉大量后期配音工作",
+          "道具握持与电商材质物理感非常真实，¥5/条 能出 2K 性价比极高"
+        ],
+        "pitfalls": [
+          "懒人短提示词（例如只写「一个人在走路」）必出轻飘飘的“失重塑料感”（Floaty Motion），必须写重力与物理交互",
+          "多素材如果不分段声明职责，模型容易把参考图背景和参考视频动作混在一起串台",
+          "快速摇镜时远景路人人脸偶尔发软发糊"
+        ],
+        "pro_tips": [
+          "对白镜头把「谁在几秒说什么、语气怎样、背景什么环境音」按时间段写清楚",
+          "电商特写加具体材质碰撞词与慢动作节奏词效果拔群"
+        ]
+      },
+      "routing_signals": {
+        "tier_rank": 90,
+        "max_seconds": 15,
+        "supports_real_human_face": true,
+        "avoid_real_human_face": false,
+        "supports_audio_reference": true,
+        "supports_first_last_frame": true,
+        "max_images": 9,
+        "max_videos": 3,
+        "max_audios": 3,
+        "best_for_dialogue_acting": true,
+        "cost_tier": "mid"
+      },
+      "prompt_strategy": "采用官方三段式：1.素材说明 2.核心创意 3.分镜时间线（景别运镜+具体物理动作动词+节奏词+时间绑定对白与环境声）。",
+      "strengths": ["人物微表情与自然演技", "原生立体声对白与环境音同步", "电商商品物理质感", "2K 分辨率仅 ¥5/条"],
+      "weaknesses": ["上限 15 秒", "标准档不支持首尾帧和参考视频", "短提示词易出现失重漂浮感"],
+      "supported_inputs": ["text_prompt", "reference_image", "reference_video", "reference_audio", "first_frame", "last_frame"]
+    },
+    "omni": {
+      "media_type": "video",
+      "display_name": "Omni 视频",
+      "provider": "Google",
+      "family": "omni",
+      "evidence_level": "documented",
+      "positioning": "全站最低价（¥2.43/条）多模态全能通道：支持 720p 最长 40 秒与低价 4K，擅长科普逻辑、多图参考改片与单镜头精准指令。",
+      "best_for": [
+        "全站最低预算快速试片与草稿验证（仅 ¥2.43/条！）",
+        "科普教育、物理常识、空间逻辑与产品功能演示",
+        "20 / 30 / 40 秒超长 720p 视频（唯一 40 秒通道）或低价原生 4K 渲染",
+        "最多 10 张参考图 + 3 段参考视频的风格/光影迭代改片，以及首尾帧平滑过渡"
+      ],
+      "avoid_when": [
+        "需要上传参考音频 audios（Omni 全档位不支持 audios！请改用 minimax-h3 或 seedance 系列）",
+        "在一条提示词里连写四五个先后发生的复杂大事件（“长作文”必导致人物变形或逻辑崩坏）",
+        "首尾帧与参考素材同时传递（两者二选一）"
+      ],
+      "official_usage_logic": {
+        "prompt_formula": "[景别/构图] + [主体] + [单一清晰核心动作] + [视觉风格/光影] + [运镜] + [Audio: 声音提示]",
+        "key_rules": [
+          "Google 官方强调重点前置（Front-loading）：最关键的主体和动作放最前面。",
+          "每条聚焦一个清晰主动作，不要写长篇大论的多阶段复杂剧情。",
+          "写人物对白时用冒号而非引号（如 A woman says: Hello），否则画面里容易莫名其妙烧录出乱码硬字幕！",
+          "加上明确声音提示（如 Audio: gentle rain, soft footsteps）能大幅提升观感。",
+          "注意各档位分辨率字符串大小写（360P / 720p / 1080P / 4K），仅 720p 支持 20/30/40 秒，且全档位不支持 audios。"
+        ]
+      },
+      "community_feedback": {
+        "praised": [
+          "¥2.43/条 全站最低价却能跑通 4K 和 40 秒 720p，性价比惊人",
+          "真实世界物理常识和科学逻辑准确，电影镜头与布光术语听话",
+          "基于参考视频/图片做光影、配色和局部替换的迭代改片极快"
+        ],
+        "pitfalls": [
+          "把一整段长剧本塞进一次提示词（Essays don't work）极易出现肢体变形",
+          "高像素 4K 下有时仍偏“AI 光滑纹理”，不要期待盲写就出胶片粗粝质感",
+          "不支持 audios 参考音频上传；分辨率大小写（720p vs 1080P/360P）容易写错"
+        ],
+        "pro_tips": [
+          "先用 360P/720p（¥2.43 一条）把景别和动作调准，需要高清时再选 1080P/4K",
+          "写对白一定用「某某说：台词」而不用引号，防止出现错字硬字幕"
+        ]
+      },
+      "routing_signals": {
+        "tier_rank": 80,
+        "max_seconds": 40,
+        "supports_real_human_face": true,
+        "avoid_real_human_face": false,
+        "supports_audio_reference": false,
+        "supports_first_last_frame": true,
+        "max_images": 10,
+        "max_videos": 3,
+        "max_audios": 0,
+        "is_draft_friendly": true,
+        "cost_tier": "budget"
+      },
+      "prompt_strategy": "重点前置、单镜只写一个核心动作；对白用冒号不用引号（防乱码字幕）；末尾补充 Audio 声音提示；不传 audios。",
+      "strengths": ["全站最低价 ¥2.43/条", "720p 最长 40 秒与原生 4K", "物理常识与电影镜头术语听话", "最多 10 图 + 3 视频参考"],
+      "weaknesses": ["全档位不支持参考音频 audios", "复杂多动作长作文易崩坏", "原始画风偏光滑感"],
+      "supported_inputs": ["text_prompt", "reference_image", "reference_video", "first_frame", "last_frame"]
+    }
+  },
+  "families": [
+    {
+      "family": "ByteDance Seedance 2.5 家族",
+      "pattern": "^seedance[-_]?2\\.5",
+      "match_note": "按 Seedance 2.5 家族官方规则匹配（支持最高 30s 与 30 图/10 视/10 音）",
+      "profile": {
+        "media_type": "video",
+        "provider": "字节跳动",
+        "family": "seedance-2.5",
+        "evidence_level": "documented",
+        "positioning": "Seedance 2.5 系列新通道，支持 30 秒级长镜头与海量多模态参考。",
+        "best_for": ["长镜头连续叙事", "海量参考图/视频/音频协同控制"],
+        "avoid_when": ["以实际实时能力卡的分档限制为准"],
+        "official_usage_logic": {
+          "prompt_formula": "[全局风格与@参考素材职责] + [主体] + [分段时间线动作] + [场景] + [单一运镜] + [音频]",
+          "key_rules": ["先声明参考素材职责，长视频按时间段拆写，运镜保持单一清晰。"]
+        },
+        "community_feedback": {
+          "praised": ["长视频时序一致性与物理执行优秀"],
+          "pitfalls": ["注意区分是否带 -noface（卡脸限制）及具体档位首尾帧限制"],
+          "pro_tips": ["先用 mini 试提示词，锁定后再上 2.5"]
+        },
+        "routing_signals": {
+          "tier_rank": 92,
+          "max_seconds": 30,
+          "supports_real_human_face": false,
+          "avoid_real_human_face": true,
+          "supports_audio_reference": true,
+          "supports_first_last_frame": true
+        },
+        "prompt_strategy": "按「全局风格与素材职责 → 主体 → 分段时间线 → 场景 → 单运镜 → 音频」写法。"
+      }
+    },
+    {
+      "family": "ByteDance Seedance 2.0 家族",
+      "pattern": "^seedance",
+      "match_note": "按 Seedance 家族官方规则匹配",
+      "profile": {
+        "media_type": "video",
+        "provider": "字节跳动",
+        "family": "seedance-2.0",
+        "evidence_level": "documented",
+        "positioning": "Seedance 系列视频模型，擅长分镜动作与多模态参考编排。",
+        "best_for": ["分镜短片与动作物理表现", "参考素材联合控制"],
+        "avoid_when": ["未核对实时档位约束前混用首尾帧与参考素材"],
+        "official_usage_logic": {
+          "prompt_formula": "[风格与素材职责] + [主体] + [核心动作] + [场景] + [单运镜] + [声音]",
+          "key_rules": ["注意实时档位是否支持首尾帧及参考图上限。"]
+        },
+        "community_feedback": {
+          "praised": ["动作节奏与多模态遵循较好"],
+          "pitfalls": ["非 -noface 型号注意真人人脸拦截"],
+          "pro_tips": ["先用实时 capabilities --format table 查分档参数"]
+        },
+        "routing_signals": {
+          "tier_rank": 75,
+          "supports_real_human_face": false,
+          "avoid_real_human_face": true,
+          "supports_audio_reference": true,
+          "supports_first_last_frame": true
+        },
+        "prompt_strategy": "写清素材职责、动作节奏与单运镜，按实时档位要求传参。"
+      }
+    },
+    {
+      "family": "MiniMax Hailuo 视频家族",
+      "pattern": "^(minimax-h|hailuo)",
+      "match_note": "按 MiniMax Hailuo 视频家族官方三段式结构匹配",
+      "profile": {
+        "media_type": "video",
+        "provider": "MiniMax",
+        "family": "minimax-h",
+        "evidence_level": "documented",
+        "positioning": "MiniMax 视频模型，擅长人物微表情演技、对白口型、原生立体声与电商物理。",
+        "best_for": ["人物表演与对白", "原生音画同步", "产品材质展示"],
+        "avoid_when": ["只写一句懒人短提示词（易漂浮）"],
+        "official_usage_logic": {
+          "prompt_formula": "1. 参考素材说明 \\n2. 核心创意 \\n3. 分镜时间线（运镜+物理动词+节奏词+对白音效）",
+          "key_rules": ["用具体物理动作动词和节奏词压实重力感，多素材时务必分段写。"]
+        },
+        "community_feedback": {
+          "praised": ["微表情与音画同步领先"],
+          "pitfalls": ["缺乏物理动词容易显得失重漂浮"],
+          "pro_tips": ["把对白和声音绑定到具体时间段"]
+        },
+        "routing_signals": {
+          "tier_rank": 88,
+          "supports_real_human_face": true,
+          "avoid_real_human_face": false,
+          "supports_audio_reference": true,
+          "supports_first_last_frame": true,
+          "best_for_dialogue_acting": true
+        },
+        "prompt_strategy": "使用三段式导演简报写法，突出物理动作动词、节奏词与时间绑定音效。"
+      }
+    },
+    {
+      "family": "Google Omni / Veo 视频家族",
+      "pattern": "^(omni|veo)",
+      "match_note": "按 Google 视频模型官方结构匹配",
+      "profile": {
+        "media_type": "video",
+        "provider": "Google",
+        "family": "omni",
+        "evidence_level": "documented",
+        "positioning": "Google 视频模型，强调重点前置、单镜单动作、常识物理与电影镜头术语遵循。",
+        "best_for": ["常识科普与逻辑演示", "单镜头精准运镜与打光控制", "低成本高画质迭代"],
+        "avoid_when": ["塞入多阶段复杂剧情长作文"],
+        "official_usage_logic": {
+          "prompt_formula": "[景别构图] + [主体] + [单一核心动作] + [风格光影] + [运镜] + [Audio: 声音]",
+          "key_rules": ["重点前置；对白用冒号不用引号（防硬字幕）；附带声音提示提升真实感。"]
+        },
+        "community_feedback": {
+          "praised": ["物理逻辑准确、镜头术语服从度高"],
+          "pitfalls": ["单次多事件串联易崩坏"],
+          "pro_tips": ["先低分辨率试好再升 1080P/4K"]
+        },
+        "routing_signals": {
+          "tier_rank": 80,
+          "supports_real_human_face": true,
+          "avoid_real_human_face": false,
+          "supports_audio_reference": false,
+          "supports_first_last_frame": true
+        },
+        "prompt_strategy": "重点前置、单镜只写单一动作，对白用冒号并写明 Audio 声音提示。"
+      }
+    },
+    {
+      "family": "其他第三方视频家族（Kling / Sora / Wan 等）",
+      "pattern": "^(kling|sora|wan|runway|luma|vidu)",
+      "match_note": "按通用电影导演简报结构匹配（具体参数以实时能力卡为准）",
+      "profile": {
+        "media_type": "video",
+        "provider": "Third-party",
+        "family": "general-video",
+        "evidence_level": "observed",
+        "positioning": "站内新上线视频模型，先通过实时能力卡查看分辨率、秒数与素材上限后再提交。",
+        "best_for": ["特定画风或新模型能力体验"],
+        "avoid_when": ["未核对实时参数表前盲目指定档位与时长"],
+        "official_usage_logic": {
+          "prompt_formula": "[景别运镜] + [主体与动作] + [环境光线] + [时间节奏] + [声音]",
+          "key_rules": ["聚焦单一连贯动作，先运行 capabilities --format table 核对实时支持字段。"]
+        },
+        "community_feedback": {
+          "praised": ["各家模型在特定风格或物理维度各有长处"],
+          "pitfalls": ["不同模型允许秒数与分辨率字段格式差异大"],
+          "pro_tips": ["始终以实时能力卡为准选档位"]
+        },
+        "routing_signals": {
+          "tier_rank": 60,
+          "supports_real_human_face": true,
+          "avoid_real_human_face": false,
+          "supports_audio_reference": false,
+          "supports_first_last_frame": false
+        },
+        "prompt_strategy": "按景别运镜、主体动作、环境光线与节奏组织，参数先查实时能力表。"
+      }
+    }
+  ]
 }
