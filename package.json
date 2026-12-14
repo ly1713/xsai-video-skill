@@ -1,6 +1,6 @@
 {
   "name": "@xingsuan/xsai-video-skill",
-  "version": "1.4.2",
+  "version": "1.5.0",
   "private": false,
   "type": "module",
   "description": "星算外部视频 Skill：异步视频生成、参考素材与任务管理。",
@@ -11,10 +11,10 @@
     "xsai-video": "scripts/video.mjs"
   },
   "xsai": {
-    "runtimeVersion": "0.5.0",
+    "runtimeVersion": "0.6.0",
     "repositorySlug": "ly1713/xsai-video-skill"
   },
   "scripts": {
-    "test": "node --test test/cli-contract.test.mjs"
+    "test": "node --test test/cli-contract.test.mjs test/auth-runtime.test.mjs"
   }
 }

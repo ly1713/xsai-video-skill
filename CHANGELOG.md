@@ -1,5 +1,13 @@
 # Changelog
 
+## 1.5.0 - 2026-12-14
+
+- **实时模型与参数同步**：新增 `runtime/catalog.mjs`，合并中转 `/v1/videos/capabilities`、`/v1/models` 与主站公开参考 `model-api-reference.txt`/`api-models.txt`，新增 `capabilities` 与 `models --public --format table` 实时档位参数表，支持家族规则兜底未收录新模型。
+- **官方用法公式与社区实战画像**：`references/model-profiles.json` 升级至 schema v2，覆盖现网 8 款模型（`seedance2.5`、`seedance2.5-noface`、`seedance-2.0`、`seedance-2.0-noface`、`seedance-2.0-fast`、`seedance-2.0-mini`、`minimax-h3`、`omni`）；`auto` 档动态结合时长、音频、首尾帧、无真人约束与草稿省钱意图选模，不再向 `prompt` 拼接中文元指令；统一 `--seconds`/`--duration` 与 `--audio=false` 解析、按档位本地校验并自动规范化分辨率大小写、禁止绕过上传的裸 `first_frame_url`。
+- **OAuth 授权运行时根源修复**：`runtime/runtime.mjs` 升级至 `0.6.0`（与生图/查询技能逐字节一致），支持独立原子锁与死锁回收、`refresh_in_flight` 崩溃恢复保护、跨源防 `refresh_token` 泄露、失效态 `auth login` 单次自动重登、设备轮询瞬断重试、双官方源对称信任、内存缓存状态键校验与 401 清理重试，以及 `download` 单次刷新。
+- **自动选路与防重提交**：包含自 1.4.2 以来的自动档选路请求头 `x-xsai-media-routing: auto` 与视频提交幂等键 `Idempotency-Key`。
+- **安装清单与测试**：`plugin-catalog.json` 安装清单新增 `runtime/catalog.mjs`；测试扩展至 `test/cli-contract.test.mjs` 与 `test/auth-runtime.test.mjs`（18 项用例）。
+
 ## 1.4.2 - 2026-12-09
 
 - `npm test` 改成显式文件路径 `node --test test/cli-contract.test.mjs`。原来的
