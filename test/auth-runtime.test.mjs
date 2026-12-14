@@ -7,10 +7,11 @@ import { test } from "node:test";
 import {
   createExternalSkillRuntime,
   isFatalAuthError,
+  isNewerVersion,
   isScopeError,
   parseScopes
 } from "../runtime/runtime.mjs";
-import { main as videoMain, normalizeVideoError } from "../scripts/video.mjs";
+import { SKILL_VERSION, main as videoMain, normalizeVideoError } from "../scripts/video.mjs";
 
 function makeTempDir(prefix = "xsai-video-auth-test-") {
   return fs.mkdtempSync(path.join(os.tmpdir(), prefix));
@@ -104,7 +105,7 @@ test("video download 只刷一次令牌，401 authentication_error 归一化，�
       refresh_in_flight: { started_at: new Date().toISOString() },
       scopes: ["media.jobs.read", "media.files.download"]
     }));
-    const status = await videoMain(["auth", "status"]);
+    const status = await withEnv("XSAI_DISABLE_UPDATE_CHECK", "1", () => videoMain(["auth", "status"]));
     assert.equal(status.status, "auth_recovery_required");
     assert.equal(status.reason, "interrupted_refresh");
 
@@ -157,5 +158,62 @@ test("video download 只刷一次令牌，401 authentication_error 归一化，�
   assert.equal(isScopeError({ status: 403, code: "waf_blocked", message: "forbidden" }), false);
   assert.equal(isScopeError({ status: 403, code: "permission_error", message: "missing scope" }), true);
 
+  fs.rmSync(dir, { recursive: true, force: true });
+});
+
+test("video 命令行 24 小时无感版本提醒与版本对齐", async () => {
+  const rootDir = path.resolve(path.dirname(new URL(import.meta.url).pathname), "..");
+  const pkg = JSON.parse(fs.readFileSync(path.join(rootDir, "package.json"), "utf8"));
+  const catalog = JSON.parse(fs.readFileSync(path.join(rootDir, "plugin-catalog.json"), "utf8"));
+  assert.equal(SKILL_VERSION, pkg.version);
+  assert.equal(catalog.version, pkg.version);
+  assert.equal(catalog.runtime_version, "0.7.0");
+  assert.equal(isNewerVersion("1.6.0", SKILL_VERSION), true);
+  assert.equal(isNewerVersion(SKILL_VERSION, SKILL_VERSION), false);
+
+  const dir = makeTempDir("xsai-vid-update-");
+  let clock = 1_700_000_000_000;
+  const rt = createExternalSkillRuntime({
+    clientId: "xsai-external-skills",
+    consumerClientId: "xsai-video-skill",
+    skillId: "xsai-video-skill",
+    skillVersion: SKILL_VERSION,
+    skillRepository: "ly1713/xsai-video-skill",
+    updateCheckTtlMs: 24 * 60 * 60 * 1000,
+    updateCheckTimeoutMs: 120,
+    defaultBaseUrl: "https://api.xsai5.xyz",
+    defaultAuthBaseUrl: "https://xsai5.xyz",
+    stateEnv: "XSAI_VIDEO_UPDATE_TEST_DIR",
+    stateName: "xsai",
+    now: () => clock
+  });
+  await withEnv("XSAI_VIDEO_UPDATE_TEST_DIR", dir, async () => {
+    await withEnv("XSAI_DISABLE_UPDATE_CHECK", undefined, async () => {
+      const jsonOut = await rt.attachUpdateNotice({ media_type: "video", models: [] }, {
+        force: true,
+        fetchImpl: async () => new Response(JSON.stringify({
+          updates: [{ plugin_id: "xsai-video-skill", current_version: SKILL_VERSION, latest_version: "1.6.0" }]
+        }), { status: 200 })
+      });
+      assert.equal(jsonOut.update_notice.latest_version, "1.6.0");
+
+      const cachedNotice = await rt.checkForUpdate({
+        fetchImpl: async () => { throw new Error("cached"); }
+      });
+      assert.equal(cachedNotice.latest_version, "1.6.0");
+
+      const attachedText = await rt.attachUpdateNotice({ _rawText: "table\n" }, {
+        force: true,
+        fetchImpl: async () => new Response(JSON.stringify({
+          updates: [{ plugin_id: "xsai-video-skill", current_version: SKILL_VERSION, latest_version: "1.6.0" }]
+        }), { status: 200 })
+      });
+      assert.match(attachedText._rawText, /xsai-video-skill 有新版本 v1\.6\.0/);
+
+      clock += 24 * 60 * 60 * 1000 + 5;
+      const errSilent = await rt.checkForUpdate({ force: true, fetchImpl: () => new Promise(() => {}) });
+      assert.equal(errSilent, null);
+    });
+  });
   fs.rmSync(dir, { recursive: true, force: true });
 });

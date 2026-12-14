@@ -104,3 +104,9 @@ node scripts/video.mjs download JOB_ID --output ./result.mp4
 ## 未登录与授权失效
 
 - 返回 `auth_required` 或 `auth_recovery_required` 时停止生成，先运行 `node scripts/video.mjs auth login`，把验证地址和用户码原样展示给用户完成浏览器授权后重试；不要改用宿主自带视频能力或占位结果。
+
+## 版本更新提示
+
+- 运行 `capabilities`、`models` 或 `auth status` 时，脚本每 24 小时最多静默比对一次星算目录版本（超时 1.5 秒、失败静默跳过，绝不阻塞视频生成与轮询）。
+- 若输出包含 `update_notice`（或在 `--format table` 末尾附带更新提示），**先完成用户当前的视频任务**，再在答复结尾顺带提醒用户有新版及一键更新方式，绝不打断干活，也绝不擅自修改本地脚本。
+- 如需关闭自动检查，可设置环境变量 `XSAI_DISABLE_UPDATE_CHECK=1`。

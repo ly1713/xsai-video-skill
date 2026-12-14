@@ -18,6 +18,8 @@ import { createExternalSkillRuntime } from "../runtime/runtime.mjs";
 
 const CLIENT_ID = "xsai-external-skills";
 const CONSUMER_CLIENT_ID = "xsai-video-skill";
+const SKILL_VERSION = "1.5.1";
+const SKILL_REPOSITORY = "ly1713/xsai-video-skill";
 const BASE_URL = process.env.XSAI_VIDEO_BASE_URL || "https://api.xsai5.xyz";
 const AUTH_BASE_URL = process.env.XSAI_VIDEO_AUTH_BASE_URL || "https://xsai5.xyz";
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
@@ -30,6 +32,9 @@ const runtime = createExternalSkillRuntime({
   clientId: CLIENT_ID,
   consumerClientId: CONSUMER_CLIENT_ID,
   cliCommand: "node scripts/video.mjs",
+  skillId: "xsai-video-skill",
+  skillVersion: SKILL_VERSION,
+  skillRepository: SKILL_REPOSITORY,
   defaultBaseUrl: BASE_URL,
   defaultAuthBaseUrl: AUTH_BASE_URL,
   // 安装器写下的「客户端当时连的那对地址」就在技能根目录里。授权状态目录按这对
@@ -731,10 +736,10 @@ async function main(argv = process.argv.slice(2), fetchImpl = globalThis.fetch, 
       publicOnly: true,
       modelFilter: args.model || args._[1] || ""
     });
-    if (args.format === "table" || args.table === true) {
-      return { _rawText: formatCapabilitiesTable(catalog) };
-    }
-    return catalog;
+    const output = (args.format === "table" || args.table === true)
+      ? { _rawText: formatCapabilitiesTable(catalog) }
+      : catalog;
+    return runtime.attachUpdateNotice(output, { fetchImpl });
   }
 
   const token = await tokenFromRefresh(await readState(), fetchImpl);
@@ -747,10 +752,10 @@ async function main(argv = process.argv.slice(2), fetchImpl = globalThis.fetch, 
       publicOnly: false,
       modelFilter: args.model || args._[1] || ""
     });
-    if (args.format === "table" || args.table === true) {
-      return { _rawText: formatCapabilitiesTable(catalog) };
-    }
-    return catalog;
+    const output = (args.format === "table" || args.table === true)
+      ? { _rawText: formatCapabilitiesTable(catalog) }
+      : catalog;
+    return runtime.attachUpdateNotice(output, { fetchImpl });
   }
 
   if (["status", "job"].includes(args.command)) return apiRequest(`/v1/videos/${encodeURIComponent(args._[1] || "")}`, { token, fetchImpl });
@@ -809,6 +814,7 @@ async function main(argv = process.argv.slice(2), fetchImpl = globalThis.fetch, 
 }
 
 export {
+  SKILL_VERSION,
   buildVideoRequest,
   chooseVideoModel,
   fetchLiveVideoCatalog,
