@@ -14,20 +14,22 @@ import {
   parseModelApiReference,
   resolveModelProfile
 } from "../runtime/catalog.mjs";
-import { createExternalSkillRuntime } from "../runtime/runtime.mjs";
+import { createExternalSkillRuntime, sanitizeErrorMessage } from "../runtime/runtime.mjs";
 
 const CLIENT_ID = "xsai-external-skills";
 const CONSUMER_CLIENT_ID = "xsai-video-skill";
-const SKILL_VERSION = "1.5.1";
+const SKILL_VERSION = "1.6.0";
 const SKILL_REPOSITORY = "ly1713/xsai-video-skill";
 const BASE_URL = process.env.XSAI_VIDEO_BASE_URL || "https://api.xsai5.xyz";
 const AUTH_BASE_URL = process.env.XSAI_VIDEO_AUTH_BASE_URL || "https://xsai5.xyz";
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
 const PROFILE_PATH = path.join(ROOT, "references", "model-profiles.json");
 const DEFAULT_SCOPES = ["media.list_models", "media.read_capabilities"];
-// 该技能真正要用到的全部权限(见 SKILL.md 的 auth login 示例),不带 --scope 时按这个申请。
 const EXECUTION_SCOPES = ["media.generate", "media.jobs.read", "media.jobs.cancel", "media.files.upload", "media.files.download"];
 const FULL_SCOPES = [...DEFAULT_SCOPES, ...EXECUTION_SCOPES];
+const UPLOAD_TIMEOUT_MS = 120_000;
+const CREATE_VIDEO_TIMEOUT_MS = 60_000;
+
 const runtime = createExternalSkillRuntime({
   clientId: CLIENT_ID,
   consumerClientId: CONSUMER_CLIENT_ID,
@@ -37,8 +39,6 @@ const runtime = createExternalSkillRuntime({
   skillRepository: SKILL_REPOSITORY,
   defaultBaseUrl: BASE_URL,
   defaultAuthBaseUrl: AUTH_BASE_URL,
-  // 安装器写下的「客户端当时连的那对地址」就在技能根目录里。授权状态目录按这对
-  // 地址命名，缺了它，开发实例里客户端写进的授权技能永远找不到。
   configDir: ROOT,
   stateEnv: "XSAI_VIDEO_STATE_DIR",
   stateName: "xsai",
@@ -51,11 +51,57 @@ const MIME_BY_EXTENSION = Object.freeze({
   ".mp4": "video/mp4", ".mov": "video/quicktime", ".webm": "video/webm",
   ".aac": "audio/aac", ".m4a": "audio/x-m4a", ".mp3": "audio/mpeg", ".ogg": "audio/ogg", ".wav": "audio/wav"
 });
-const BOOLEAN_FLAGS = new Set(["confirm-spend", "wait", "audio", "public", "refresh", "table"]);
-const REPEATED_ARRAY_FLAGS = new Set(["images", "image", "videos", "video", "audios"]);
-// `--confirm-spend=false` 必须真的等于 false。以前这一支被 `--x=y` 的通用分支吃掉，
-// 存进 args 的是字符串 "false" —— 在 JS 里是真值，于是「关掉费用确认」的写法反而
-// 绕过了确认，`--wait=false` 和 `--audio=false` 也会反过来触发开启。布尔标志只认这几种写法。
+const BOOLEAN_FLAGS = new Set([
+  "confirm-spend", "wait", "audio", "generate-audio", "public", "refresh", "table",
+  "mute-voice", "prompt-extend", "watermark", "force"
+]);
+const REPEATED_ARRAY_FLAGS = new Set(["images", "image", "videos", "video", "audios", "extra-param", "extra_param"]);
+const FORBIDDEN_OPTION_KEYS = new Set([
+  "api-key", "api_key", "provider-id", "provider_id", "channel-id", "channel_id",
+  "group-id", "group_id", "__proto__", "prototype", "constructor"
+]);
+
+const SAFE_VIDEO_ERROR_CODES = new Set([
+  "invalid_request",
+  "spend_confirmation_required",
+  "unsupported_option",
+  "model_unavailable",
+  "not_found",
+  "timeout",
+  "rate_limited",
+  "rate_limit_error",
+  "insufficient_quota",
+  "key_quota_exhausted",
+  "moderation_rejected",
+  "no_route_available",
+  "capacity_unavailable",
+  "resolution_unsupported",
+  "duration_unsupported",
+  "duration_fixed",
+  "aspect_ratio_unsupported",
+  "reference_kinds_exclusive",
+  "reference_over_limit",
+  "frames_must_pair",
+  "frames_mutex_with_refs",
+  "frames_unsupported",
+  "frames_last_only_unsupported",
+  "last_frame_unsupported",
+  "source_video_required",
+  "video_control_unsupported",
+  "audio_requires_visual",
+  "audio_requires_video",
+  "route_cost_exceeded",
+  "model_not_found",
+  "model_not_allowed_for_key",
+  "video_reference_count_exceeded",
+  "video_reference_combination_conflict",
+  "video_fixed_parameter_conflict",
+  "video_duration_out_of_range",
+  "idempotency_conflict",
+  "submission_unknown",
+  "invalid_request_error"
+]);
+
 const FALSE_LITERALS = new Set(["false", "0", "no", "off"]);
 const TRUE_LITERALS = new Set(["true", "1", "yes", "on"]);
 
@@ -97,6 +143,72 @@ function parseVideoArgs(argv) {
   args.command = args._[0] || "help"; args.subcommand = args._[1] || "";
   if (args.table === true && !args.format) args.format = "table";
   return args;
+}
+
+function parseExtraParamValue(raw) {
+  const text = String(raw ?? "").trim();
+  const lower = text.toLowerCase();
+  if (lower === "true") return true;
+  if (lower === "false") return false;
+  if (/^-?(?:0|[1-9]\d*)(?:\.\d+)?$/.test(text)) {
+    const num = Number(text);
+    if (Number.isFinite(num)) return num;
+  }
+  if ((text.startsWith("[") && text.endsWith("]")) || (text.startsWith("{") && text.endsWith("}"))) {
+    try { return JSON.parse(text); } catch { /* keep string */ }
+  }
+  return text;
+}
+
+function parseExtraParams(rawInput) {
+  if (rawInput === undefined || rawInput === null || rawInput === false || rawInput === "") return {};
+  const list = Array.isArray(rawInput) ? rawInput : [rawInput];
+  const out = {};
+  for (const item of list) {
+    if (item === true || typeof item !== "string") {
+      throw Object.assign(new Error("--extra-param 格式必须是 key=value"), { code: "invalid_request" });
+    }
+    const eq = item.indexOf("=");
+    if (eq <= 0) {
+      throw Object.assign(new Error(`--extra-param 格式必须是 key=value，收到 ${JSON.stringify(item)}`), { code: "invalid_request" });
+    }
+    const key = item.slice(0, eq).trim();
+    const val = item.slice(eq + 1);
+    if (!key || !/^[A-Za-z][A-Za-z0-9_-]{0,63}$/.test(key)) {
+      throw Object.assign(new Error(`--extra-param 字段名不合法：${JSON.stringify(key)}`), { code: "invalid_request" });
+    }
+    if (FORBIDDEN_OPTION_KEYS.has(key.toLowerCase())) {
+      throw Object.assign(new Error("外部 Skill 不接受内部凭据或路由参数"), { code: "unsupported_option" });
+    }
+    out[key] = parseExtraParamValue(val);
+  }
+  return out;
+}
+
+function isPrivateOrLoopbackHost(hostname) {
+  const host = String(hostname || "").trim().toLowerCase().replace(/^\[|\]$/g, "");
+  if (!host || host === "localhost" || host.endsWith(".localhost") || host === "::1" || host === "0.0.0.0") return true;
+  if (/^127\./.test(host) || /^10\./.test(host) || /^192\.168\./.test(host) || /^169\.254\./.test(host)) return true;
+  const m172 = host.match(/^172\.(\d+)\./);
+  if (m172 && Number(m172[1]) >= 16 && Number(m172[1]) <= 31) return true;
+  return false;
+}
+
+function parsePreviousVideoUrl(raw) {
+  if (raw === undefined || raw === null || raw === false || raw === "") return "";
+  if (raw === true) {
+    throw Object.assign(new Error("--previous-video 需要提供公网 https:// 视频地址"), { code: "invalid_request", param: "previous_video" });
+  }
+  let parsed;
+  try {
+    parsed = new URL(String(raw).trim());
+  } catch {
+    throw Object.assign(new Error("--previous-video 必须是有效的公网 https:// URL"), { code: "invalid_request", param: "previous_video" });
+  }
+  if (parsed.protocol !== "https:" || parsed.username || parsed.password || isPrivateOrLoopbackHost(parsed.hostname)) {
+    throw Object.assign(new Error("--previous-video 仅允许公网 https:// 地址（拒绝内网/回环/凭据）"), { code: "invalid_request", param: "previous_video" });
+  }
+  return parsed.href;
 }
 
 function resolveProfileCompat(profiles, modelId) {
@@ -163,18 +275,162 @@ function parseSecondsAndDuration(args = {}) {
   if (secVal !== null && durVal !== null && secVal !== durVal) {
     throw Object.assign(new Error(`--seconds (${secVal}) 与 --duration (${durVal}) 数值冲突，请只传一个或保持一致`), { code: "invalid_request" });
   }
-  return secVal ?? durVal ?? 8;
+  if (secVal === null && durVal === null) {
+    return { seconds: null, explicit: false };
+  }
+  return { seconds: secVal ?? durVal, explicit: true };
+}
+
+function extractVideoControls(args = {}, extraParams = {}) {
+  const controls = {};
+  const hasGenerateAudio = typeof args["generate-audio"] === "boolean" || typeof args.generate_audio === "boolean";
+  if (hasGenerateAudio) {
+    controls.generate_audio = typeof args["generate-audio"] === "boolean" ? args["generate-audio"] : args.generate_audio;
+  } else if (typeof args.audio === "boolean") {
+    controls.generate_audio = args.audio;
+  }
+
+  for (const flag of ["mute-voice", "prompt-extend", "watermark"]) {
+    const field = flag.replace(/-/g, "_");
+    const val = args[flag] ?? args[field];
+    if (typeof val === "boolean") controls[field] = val;
+  }
+
+  const seedRaw = args.seed;
+  if (seedRaw !== undefined && seedRaw !== false && seedRaw !== true && seedRaw !== "") {
+    const seed = Number(seedRaw);
+    if (!Number.isSafeInteger(seed)) {
+      throw Object.assign(new Error(`--seed 必须是整数，收到 ${JSON.stringify(seedRaw)}`), { code: "invalid_request", param: "seed" });
+    }
+    controls.seed = seed;
+  }
+
+  for (const [flag, field] of [
+    ["negative-prompt", "negative_prompt"],
+    ["camera-movement", "camera_movement"],
+    ["style", "style"],
+    ["style-preset", "style_preset"],
+    ["custom-style", "custom_style"],
+    ["skill-preset", "skill_preset"],
+    ["custom-skill", "custom_skill"]
+  ]) {
+    const raw = args[flag] ?? args[field];
+    if (raw !== undefined && raw !== false && raw !== true && String(raw).trim() !== "") {
+      controls[field] = String(raw).trim();
+    }
+  }
+
+  const previousVideo = parsePreviousVideoUrl(args["previous-video"] ?? args.previous_video);
+  if (previousVideo) controls.previous_video = previousVideo;
+
+  for (const [key, value] of Object.entries(extraParams)) {
+    controls[key] = value;
+  }
+
+  return controls;
 }
 
 function normalizeResolutionKey(value) {
   return String(value || "").trim().toLowerCase();
 }
 
-function tierMatchesConstraints(tier, { duration, resolution, hasFirstLastFrame, hasFirstFrame, hasLastFrame, imageCount, videoCount, audioCount }) {
+function inputProfileMatches(profile, {
+  duration,
+  explicitDuration = false,
+  aspectRatio = "",
+  hasFirstFrame = false,
+  hasLastFrame = false,
+  imageCount = 0,
+  videoCount = 0,
+  audioCount = 0,
+  requestedControls = []
+}) {
+  const hasAnyFrame = hasFirstFrame || hasLastFrame;
+  const hasRefs = imageCount > 0 || videoCount > 0 || audioCount > 0;
+  if (explicitDuration && duration != null && Array.isArray(profile.seconds) && profile.seconds.length && !profile.seconds.includes(duration)) {
+    return { ok: false, reason: `该组合不支持 ${duration} 秒，允许值：${profile.seconds.join("/")}` };
+  }
+  if (aspectRatio && Array.isArray(profile.aspectRatio) && profile.aspectRatio.length
+      && !profile.aspectRatio.some((r) => normalizeResolutionKey(r) === normalizeResolutionKey(aspectRatio))) {
+    return { ok: false, reason: `该组合不支持画幅 ${aspectRatio}，允许值：${profile.aspectRatio.join("/")}` };
+  }
+  if (typeof profile.images === "number" && imageCount > profile.images) {
+    return { ok: false, reason: `参考图片最多 ${profile.images} 张，当前传入 ${imageCount} 张` };
+  }
+  if (typeof profile.videos === "number" && videoCount > profile.videos) {
+    return { ok: false, reason: `参考视频最多 ${profile.videos} 个，当前传入 ${videoCount} 个` };
+  }
+  if (typeof profile.audios === "number" && audioCount > profile.audios) {
+    return { ok: false, reason: `参考音频最多 ${profile.audios} 个，当前传入 ${audioCount} 个` };
+  }
+  if (Number(profile.totalItemsMax) > 0 && (imageCount + videoCount + audioCount) > Number(profile.totalItemsMax)) {
+    return { ok: false, reason: `参考素材总数最多 ${profile.totalItemsMax} 个，当前传入 ${imageCount + videoCount + audioCount} 个` };
+  }
+  if (profile.frames === "none" && hasAnyFrame) {
+    return { ok: false, reason: "该组合不支持首尾帧" };
+  }
+  if (profile.frames === "first" && hasLastFrame) {
+    return { ok: false, reason: "该组合仅支持首帧，不能传尾帧" };
+  }
+  if (profile.frames === "pair" && hasAnyFrame && !(hasFirstFrame && hasLastFrame)) {
+    return { ok: false, reason: "该组合首尾帧必须成对同时提供（--first-frame 和 --last-frame）" };
+  }
+  if (profile.mutexWithReferences && hasAnyFrame && hasRefs) {
+    return { ok: false, reason: "该组合首尾帧与参考素材（images/videos/audios）二选一，不能同时使用" };
+  }
+  if (profile.audioRequiresVideo && audioCount > 0 && videoCount === 0) {
+    return { ok: false, reason: "该组合使用参考音频时须同时提供至少一段参考视频" };
+  }
+  if (profile.audioRequiresVisual && audioCount > 0 && imageCount === 0 && videoCount === 0) {
+    return { ok: false, reason: "该组合使用参考音频时须同时提供至少一张参考图或一段参考视频" };
+  }
+  if (Array.isArray(profile.optionalControls) && requestedControls.length) {
+    const missing = requestedControls.find((ctrl) => !profile.optionalControls.includes(ctrl));
+    if (missing) {
+      return { ok: false, reason: `该组合不支持控制参数 ${missing}` };
+    }
+  }
+  return { ok: true };
+}
+
+function tierMatchesConstraints(tier, reqCtx) {
+  const {
+    duration,
+    explicitDuration = false,
+    resolution,
+    aspectRatio = "",
+    hasFirstLastFrame,
+    hasFirstFrame,
+    hasLastFrame,
+    imageCount,
+    videoCount,
+    audioCount,
+    requestedControls = []
+  } = reqCtx;
   if (resolution && normalizeResolutionKey(tier.resolution || tier.tier) !== normalizeResolutionKey(resolution)) {
     return false;
   }
+  if (tier.duration_fixed && explicitDuration) {
+    return false;
+  }
+  if (Array.isArray(tier.input_profiles) && tier.input_profiles.length > 0) {
+    return tier.input_profiles.some((p) => inputProfileMatches(p, {
+      duration,
+      explicitDuration,
+      aspectRatio,
+      hasFirstFrame: hasFirstFrame || (hasFirstLastFrame && !hasLastFrame),
+      hasLastFrame,
+      imageCount,
+      videoCount,
+      audioCount,
+      requestedControls
+    }).ok);
+  }
   if (duration && Array.isArray(tier.allowed_seconds) && tier.allowed_seconds.length && !tier.allowed_seconds.includes(duration)) {
+    return false;
+  }
+  if (aspectRatio && Array.isArray(tier.aspect_ratios) && tier.aspect_ratios.length
+      && !tier.aspect_ratios.some((r) => normalizeResolutionKey(r) === normalizeResolutionKey(aspectRatio))) {
     return false;
   }
   const hasRefs = imageCount > 0 || videoCount > 0 || audioCount > 0;
@@ -205,6 +461,9 @@ function modelSupportsRequest(candidate, reqCtx) {
   if (reqCtx.duration && signals.max_seconds && reqCtx.duration > signals.max_seconds) return false;
   if (reqCtx.imageCount > 0 && signals.max_images !== undefined && reqCtx.imageCount > signals.max_images) return false;
   if (reqCtx.videoCount > 0 && signals.max_videos !== undefined && reqCtx.videoCount > signals.max_videos) return false;
+  if (reqCtx.requestedControls?.length && Array.isArray(candidate.optional_controls) && candidate.optional_controls.length) {
+    if (reqCtx.requestedControls.some((ctrl) => !candidate.optional_controls.includes(ctrl))) return false;
+  }
   return true;
 }
 
@@ -214,13 +473,16 @@ function chooseVideoModel({
   availableModels = null,
   profiles = null,
   duration = null,
+  explicitDuration = false,
   resolution = "",
+  aspectRatio = "",
   hasFirstLastFrame = false,
   hasFirstFrame = false,
   hasLastFrame = false,
   imageCount = 0,
   videoCount = 0,
-  audioCount = 0
+  audioCount = 0,
+  requestedControls = []
 } = {}) {
   if (model && model !== "auto") return { model: String(model), reason: "用户指定模型" };
   const text = String(prompt || "");
@@ -233,6 +495,9 @@ function chooseVideoModel({
   const wantsDialogueActing = /(对白|台词|口型|演技|微表情|眼神|微笑|环境声|音效|配音|立体声|商品质感|电商|dialogue|speech|lip.?sync|expression|acting|sound|voice)/i.test(lower);
   const wantsKnowledgeOmni = /(科普|教育|物理|科学|实验|40秒|低价4k|改片|换光影|science|explainer|educational|40s)/i.test(lower);
   const wantsStoryboard = hasFirstLastFrame || /(首帧|尾帧|分镜|转场|长镜头|一镜到底|30秒|连续剧情|多角色|storyboard|first.?frame|last.?frame)/i.test(lower);
+  const wantsMuseStyle = requestedControls.some((c) => ["camera_movement", "style", "style_preset", "custom_style", "skill_preset", "custom_skill", "mute_voice", "previous_video"].includes(c))
+    || (duration && duration > 45);
+  const wantsHappyWan = (duration && duration > 30 && duration <= 45) || imageCount > 30;
 
   if (Array.isArray(availableModels) && availableModels.length > 0) {
     let pool = availableModels
@@ -250,20 +515,22 @@ function chooseVideoModel({
 
     const reqCtx = {
       duration: duration ? Number(duration) : null,
+      explicitDuration,
       resolution,
+      aspectRatio,
       hasFirstLastFrame,
       hasFirstFrame: hasFirstFrame || (hasFirstLastFrame && !hasLastFrame),
       hasLastFrame,
       imageCount,
       videoCount,
-      audioCount
+      audioCount,
+      requestedControls
     };
 
     const strictMatches = pool.filter((candidate) => modelSupportsRequest(candidate, reqCtx));
     if (strictMatches.length > 0) {
       pool = strictMatches;
     } else {
-      // 至少保证明确互斥的硬约束（如 omni 不支持音频、某些模型不支持首尾帧/超长秒数）尽量过滤
       if (audioCount > 0) {
         const audioPool = pool.filter((m) => m.supports_audio_reference !== false && m.profile?.routing_signals?.supports_audio_reference !== false);
         if (audioPool.length) pool = audioPool;
@@ -291,7 +558,13 @@ function chooseVideoModel({
         }
       }
 
-      if (wantsNoFace) {
+      if (wantsMuseStyle && /^muse-video/i.test(id)) {
+        score += 75;
+        reason = `任务使用运镜/风格/续写控制或超长时长，从实时可用模型中选择 ${id}`;
+      } else if (wantsHappyWan && /^happywan/i.test(id)) {
+        score += 70;
+        reason = `任务需要 31–45s 长时长或超多参考图，从实时可用模型中选择 ${id}`;
+      } else if (wantsNoFace) {
         if (signals.supports_real_human_face || /noface/i.test(id)) score += 60;
         if (signals.avoid_real_human_face) score -= 40;
         if (hasFirstLastFrame && /seedance[-_]?2\.0[-_]?noface/i.test(id)) score += 25;
@@ -302,6 +575,7 @@ function chooseVideoModel({
         if (signals.is_draft_friendly || /(^|[-_])(mini|omni)($|[-_0-9])/i.test(id)) score += 50;
         if (/^omni/i.test(id) && audioCount === 0) score += 25;
         if (/(^|[-_])mini($|[-_0-9])/i.test(id)) score += 22;
+        if (/^muse-video-60s/i.test(id) && audioCount === 0) score += 20;
         if (/(^|[-_])fast($|[-_0-9])/i.test(id)) score += 12;
         reason = `任务偏向低成本草稿或快速验证，从实时可用模型中选择 ${id}`;
       } else if (wantsDialogueActing) {
@@ -311,14 +585,19 @@ function chooseVideoModel({
         if (/^omni/i.test(id)) score += 55;
         reason = `任务适合科普逻辑演示或超低价多图迭代，从实时可用模型中选择 ${id}`;
       } else if (wantsStoryboard || (duration && duration > 15) || imageCount > 9 || videoCount > 3) {
-        if (/^seedance[-_]?2\.5$/i.test(id)) score += 50;
+        if (/^seedance[-_]?2\.6/i.test(id)) score += 55;
+        else if (/^seedance[-_]?2\.5$/i.test(id)) score += 50;
+        else if (/^happywan/i.test(id) && videoCount === 0) score += 38;
+        else if (/^muse-video-60s/i.test(id) && audioCount === 0 && duration && duration > 30) score += 45;
         else if (/^seedance[-_]?2\.0$/i.test(id)) score += 35;
         else if (/^seedance/i.test(id)) score += 25;
         else if (/^minimax-h/i.test(id)) score += 20;
         reason = `任务强调分镜、长时长、首尾帧或多参考素材控制，从实时可用模型中选择 ${id}`;
       } else {
-        if (/^seedance[-_]?2\.5$/i.test(id)) score += 35;
+        if (/^seedance[-_]?2\.6/i.test(id)) score += 38;
+        else if (/^seedance[-_]?2\.5$/i.test(id)) score += 35;
         else if (/^minimax-h/i.test(id)) score += 28;
+        else if (/^kling-4\.5/i.test(id)) score += 24;
         else if (/^seedance[-_]?2\.0$/i.test(id)) score += 20;
         else if (/^omni/i.test(id)) score += 15;
         if (/noface/i.test(id)) score -= 5;
@@ -336,7 +615,7 @@ function chooseVideoModel({
     return { model: best.id, reason: bestReason };
   }
 
-  // 离线兜底（无实时目录时保持确定性合理路由）
+  // 离线兜底（保持确定性）
   if (wantsNoFace) {
     return hasFirstLastFrame
       ? { model: "seedance-2.0-noface", reason: "真人参考且需首尾帧时默认使用不卡脸 2.0 通道" }
@@ -354,18 +633,92 @@ function chooseVideoModel({
   return { model: "seedance2.5", reason: "任务适合时间线和镜头节奏控制" };
 }
 
+function chooseSafeDefaultSeconds(allowedSeconds) {
+  if (!Array.isArray(allowedSeconds) || !allowedSeconds.length) return 8;
+  if (allowedSeconds.includes(8)) return 8;
+  const underEight = allowedSeconds.filter((n) => n <= 8).sort((a, b) => b - a);
+  return underEight.length ? underEight[0] : allowedSeconds[0];
+}
+
+function summarizeVideoAllowedParameters(modelSpec) {
+  if (!modelSpec || typeof modelSpec !== "object") return null;
+  const rawTiers = Array.isArray(modelSpec.tiers) ? modelSpec.tiers : [];
+  if (!rawTiers.length) return null;
+  const tiers = rawTiers.map((tier) => {
+    const entry = { tier: tier.tier };
+    if (tier.resolution !== null && tier.resolution !== undefined) entry.resolution = tier.resolution;
+    if (tier.duration_fixed) {
+      entry.duration_fixed = true;
+      if (tier.duration_fixed_label) entry.duration_fixed_label = tier.duration_fixed_label;
+    }
+    if (Array.isArray(tier.allowed_seconds) && tier.allowed_seconds.length) {
+      entry.allowed_seconds = tier.allowed_seconds.slice();
+    }
+    if (Array.isArray(tier.aspect_ratios) && tier.aspect_ratios.length) {
+      entry.aspect_ratios = tier.aspect_ratios.slice();
+    }
+    for (const key of ["max_images", "max_videos", "max_audios"]) {
+      if (tier[key] !== null && tier[key] !== undefined) entry[key] = tier[key];
+    }
+    if (typeof tier.supports_first_last_frame === "boolean") {
+      entry.supports_first_last_frame = tier.supports_first_last_frame;
+    }
+    if (tier.first_last_frame_pair_required) entry.first_last_frame_pair_required = true;
+    if (tier.mutually_exclusive_with_references) entry.mutually_exclusive_with_references = true;
+    if (Array.isArray(tier.optional_controls) && tier.optional_controls.length) {
+      entry.optional_controls = tier.optional_controls.slice();
+    }
+    if (Array.isArray(tier.input_profiles) && tier.input_profiles.length) {
+      entry.input_profiles = tier.input_profiles;
+    }
+    return entry;
+  });
+  return {
+    ...(modelSpec.id ? { model: String(modelSpec.id) } : {}),
+    tiers
+  };
+}
+
+function isVideoParameterError(error) {
+  const code = String(error?.code || "");
+  return Number(error?.status) === 400
+    || ["invalid_request", "invalid_request_error", "unsupported_option", "resolution_unsupported", "audio_requires_visual", "audio_requires_video", "reference_input_rejected"].includes(code);
+}
+
+function videoParamError(message, { code = "invalid_request", param, modelSpec } = {}) {
+  const allowedParameters = summarizeVideoAllowedParameters(modelSpec);
+  return Object.assign(new Error(message), {
+    code,
+    ...(param ? { param } : {}),
+    ...(allowedParameters ? { allowedParameters } : {})
+  });
+}
+
 function validateAndNormalizeVideoRequest(
   request,
   modelSpec,
-  { hasFirstFrame = false, hasLastFrame = false, imageCount = 0, videoCount = 0, audioCount = 0 } = {}
+  {
+    explicitDuration = false,
+    hasFirstFrame = false,
+    hasLastFrame = false,
+    imageCount = 0,
+    videoCount = 0,
+    audioCount = 0,
+    requestedControls = []
+  } = {}
 ) {
-  if (!modelSpec || typeof modelSpec !== "object") return request;
+  if (!modelSpec || typeof modelSpec !== "object") {
+    if (request.seconds === undefined || request.seconds === null) request.seconds = 8;
+    return request;
+  }
   const tiers = Array.isArray(modelSpec.tiers) ? modelSpec.tiers : [];
-  if (!tiers.length) return request;
+  if (!tiers.length) {
+    if (request.seconds === undefined || request.seconds === null) request.seconds = 8;
+    return request;
+  }
 
   const hasAnyFrame = hasFirstFrame || hasLastFrame;
   const hasRefs = imageCount > 0 || videoCount > 0 || audioCount > 0;
-  const seconds = request.seconds ?? request.duration;
   let targetTier = null;
 
   if (request.resolution !== undefined && request.resolution !== true) {
@@ -373,26 +726,24 @@ function validateAndNormalizeVideoRequest(
     targetTier = tiers.find((t) => normalizeResolutionKey(t.resolution || t.tier) === wanted) || null;
     if (!targetTier) {
       const supported = tiers.map((t) => t.resolution || t.tier).filter(Boolean).join(" / ");
-      throw Object.assign(
-        new Error(`模型 ${request.model} 不支持分辨率 ${JSON.stringify(request.resolution)}，可用档位为：${supported}`),
-        { code: "invalid_request" }
-      );
+      throw videoParamError(`模型 ${request.model} 不支持分辨率 ${JSON.stringify(request.resolution)}，可用档位为：${supported}`, { param: "resolution", modelSpec });
     }
     if (targetTier.resolution) request.resolution = targetTier.resolution;
     else delete request.resolution;
   } else {
-    // 用户未显式指定 resolution 时，挑选能满足全部约束的档位；若存在多个，保留默认不强写 resolution，
-    // 只有当省略 resolution 对应的「标准」档不支持请求特性（如 minimax-h3 传首尾帧，或 omni 30s 需 720p）时自动选中兼容档位。
     const compatibleTiers = tiers.filter((tier) =>
       tierMatchesConstraints(tier, {
-        duration: seconds,
+        duration: explicitDuration ? request.seconds : null,
+        explicitDuration,
         resolution: "",
+        aspectRatio: request.aspect_ratio || "",
         hasFirstLastFrame: hasAnyFrame,
         hasFirstFrame,
         hasLastFrame,
         imageCount,
         videoCount,
-        audioCount
+        audioCount,
+        requestedControls
       })
     );
     if (compatibleTiers.length > 0) {
@@ -405,7 +756,6 @@ function validateAndNormalizeVideoRequest(
           compatibleTiers.find((t) => normalizeResolutionKey(t.resolution) === "768p") ||
           compatibleTiers[0];
         targetTier = preferred;
-        // 当仅特定分辨率档位满足条件（如 omni 20/30/40s 仅 720p、minimax-h3 首尾帧需 768P/2K）时显式填入，防止命中不兼容的默认档
         if (compatibleTiers.length < tiers.length && preferred.resolution) {
           request.resolution = preferred.resolution;
         }
@@ -416,67 +766,83 @@ function validateAndNormalizeVideoRequest(
   }
 
   if (targetTier) {
-    if (Array.isArray(targetTier.allowed_seconds) && targetTier.allowed_seconds.length && !targetTier.allowed_seconds.includes(seconds)) {
-      throw Object.assign(
-        new Error(`模型 ${request.model}${targetTier.resolution ? ` (${targetTier.resolution})` : ` (${targetTier.tier})`} 不支持 ${seconds} 秒，允许值为：${targetTier.allowed_seconds.join("/")}`),
-        { code: "invalid_request" }
-      );
+    if (targetTier.duration_fixed) {
+      if (explicitDuration) {
+        throw videoParamError(`模型 ${request.model} (${targetTier.tier}) 时长固定（${targetTier.duration_fixed_label || "不可调"}），不支持指定 --seconds`, { param: "seconds", modelSpec });
+      }
+      delete request.seconds;
+    } else if (!explicitDuration) {
+      request.seconds = chooseSafeDefaultSeconds(targetTier.allowed_seconds);
+    }
+
+    const seconds = request.seconds;
+
+    if (seconds !== undefined && Array.isArray(targetTier.allowed_seconds) && targetTier.allowed_seconds.length && !targetTier.allowed_seconds.includes(seconds)) {
+      throw videoParamError(`模型 ${request.model}${targetTier.resolution ? ` (${targetTier.resolution})` : ` (${targetTier.tier})`} 不支持 ${seconds} 秒，允许值为：${targetTier.allowed_seconds.join("/")}`, { param: "seconds", modelSpec });
     }
     if (request.aspect_ratio && Array.isArray(targetTier.aspect_ratios) && targetTier.aspect_ratios.length) {
       const matchedRatio = targetTier.aspect_ratios.find((r) => normalizeResolutionKey(r) === normalizeResolutionKey(request.aspect_ratio));
       if (!matchedRatio) {
-        throw Object.assign(
-          new Error(`模型 ${request.model} (${targetTier.tier}) 不支持画幅 ${JSON.stringify(request.aspect_ratio)}，允许值为：${targetTier.aspect_ratios.join("/")}`),
-          { code: "invalid_request" }
-        );
+        throw videoParamError(`模型 ${request.model} (${targetTier.tier}) 不支持画幅 ${JSON.stringify(request.aspect_ratio)}，允许值为：${targetTier.aspect_ratios.join("/")}`, { param: "aspect_ratio", modelSpec });
       }
       request.aspect_ratio = matchedRatio;
     }
-    if (hasRefs && hasAnyFrame && targetTier.mutually_exclusive_with_references) {
-      throw Object.assign(
-        new Error(`模型 ${request.model} 的 ${targetTier.tier} 档首尾帧与参考素材（images/videos/audios）二选一，不能同时使用`),
-        { code: "invalid_request" }
-      );
-    }
-    if (hasAnyFrame && targetTier.supports_first_last_frame === false) {
-      const noneSupports = tiers.every((t) => t.supports_first_last_frame === false);
-      throw Object.assign(
-        new Error(
+
+    if (Array.isArray(targetTier.input_profiles) && targetTier.input_profiles.length > 0) {
+      const checks = targetTier.input_profiles.map((p) => inputProfileMatches(p, {
+        duration: seconds,
+        explicitDuration: seconds !== undefined,
+        aspectRatio: request.aspect_ratio || "",
+        hasFirstFrame,
+        hasLastFrame,
+        imageCount,
+        videoCount,
+        audioCount,
+        requestedControls
+      }));
+      if (!checks.some((c) => c.ok)) {
+        const firstReason = checks.find((c) => !c.ok)?.reason || "参数组合与该模型档位能力不兼容";
+        throw videoParamError(`模型 ${request.model} (${targetTier.tier})：${firstReason}`, { modelSpec });
+      }
+    } else {
+      if (hasRefs && hasAnyFrame && targetTier.mutually_exclusive_with_references) {
+        throw videoParamError(`模型 ${request.model} 的 ${targetTier.tier} 档首尾帧与参考素材（images/videos/audios）二选一，不能同时使用`, { modelSpec });
+      }
+      if (hasAnyFrame && targetTier.supports_first_last_frame === false) {
+        const noneSupports = tiers.every((t) => t.supports_first_last_frame === false);
+        throw videoParamError(
           noneSupports
             ? `模型 ${request.model} 全档位均不支持首尾帧，请改换支持首尾帧的模型（如 seedance2.5 / seedance-2.0-noface / minimax-h3）`
-            : `模型 ${request.model} 的 ${targetTier.tier} 档不支持首尾帧，请改用支持的分辨率档位或切换支持首尾帧的模型`
-        ),
-        { code: "invalid_request" }
-      );
-    }
-    if (hasAnyFrame && targetTier.first_last_frame_pair_required && !(hasFirstFrame && hasLastFrame)) {
-      throw Object.assign(
-        new Error(`模型 ${request.model} 的 ${targetTier.tier} 档首尾帧必须成对同时提供（--first-frame 和 --last-frame）`),
-        { code: "invalid_request" }
-      );
-    }
-    if (imageCount > 0 && targetTier.max_images !== null) {
-      if (targetTier.max_images === 0) {
-        throw Object.assign(new Error(`模型 ${request.model} 的 ${targetTier.tier} 档不支持参考图片`), { code: "invalid_request" });
+            : `模型 ${request.model} 的 ${targetTier.tier} 档不支持首尾帧，请改用支持的分辨率档位或切换支持首尾帧的模型`,
+          { modelSpec }
+        );
       }
-      if (imageCount > targetTier.max_images) {
-        throw Object.assign(new Error(`模型 ${request.model} 的 ${targetTier.tier} 档参考图片最多 ${targetTier.max_images} 张，当前传入 ${imageCount} 张`), { code: "invalid_request" });
+      if (hasAnyFrame && targetTier.first_last_frame_pair_required && !(hasFirstFrame && hasLastFrame)) {
+        throw videoParamError(`模型 ${request.model} 的 ${targetTier.tier} 档首尾帧必须成对同时提供（--first-frame 和 --last-frame）`, { modelSpec });
       }
-    }
-    if (videoCount > 0 && targetTier.max_videos !== null) {
-      if (targetTier.max_videos === 0) {
-        throw Object.assign(new Error(`模型 ${request.model} 的 ${targetTier.tier} 档不支持参考视频，请切换支持的档位（如 768P/2K）`), { code: "invalid_request" });
+      if (imageCount > 0 && targetTier.max_images !== null) {
+        if (targetTier.max_images === 0) {
+          throw videoParamError(`模型 ${request.model} 的 ${targetTier.tier} 档不支持参考图片`, { modelSpec });
+        }
+        if (imageCount > targetTier.max_images) {
+          throw videoParamError(`模型 ${request.model} 的 ${targetTier.tier} 档参考图片最多 ${targetTier.max_images} 张，当前传入 ${imageCount} 张`, { modelSpec });
+        }
       }
-      if (videoCount > targetTier.max_videos) {
-        throw Object.assign(new Error(`模型 ${request.model} 的 ${targetTier.tier} 档参考视频最多 ${targetTier.max_videos} 个，当前传入 ${videoCount} 个`), { code: "invalid_request" });
+      if (videoCount > 0 && targetTier.max_videos !== null) {
+        if (targetTier.max_videos === 0) {
+          throw videoParamError(`模型 ${request.model} 的 ${targetTier.tier} 档不支持参考视频，请切换支持的档位（如 768P/2K）`, { modelSpec });
+        }
+        if (videoCount > targetTier.max_videos) {
+          throw videoParamError(`模型 ${request.model} 的 ${targetTier.tier} 档参考视频最多 ${targetTier.max_videos} 个，当前传入 ${videoCount} 个`, { modelSpec });
+        }
       }
-    }
-    if (audioCount > 0 && targetTier.max_audios !== null) {
-      if (targetTier.max_audios === 0) {
-        throw Object.assign(new Error(`模型 ${request.model} 不支持参考音频 audios，请改用 minimax-h3 或 seedance 系列`), { code: "invalid_request" });
-      }
-      if (audioCount > targetTier.max_audios) {
-        throw Object.assign(new Error(`模型 ${request.model} 的 ${targetTier.tier} 档参考音频最多 ${targetTier.max_audios} 个，当前传入 ${audioCount} 个`), { code: "invalid_request" });
+      if (audioCount > 0 && targetTier.max_audios !== null) {
+        if (targetTier.max_audios === 0) {
+          throw videoParamError(`模型 ${request.model} 不支持参考音频 audios，请改用 minimax-h3 或 seedance 系列`, { modelSpec });
+        }
+        if (audioCount > targetTier.max_audios) {
+          throw videoParamError(`模型 ${request.model} 的 ${targetTier.tier} 档参考音频最多 ${targetTier.max_audios} 个，当前传入 ${audioCount} 个`, { modelSpec });
+        }
       }
     }
   }
@@ -487,47 +853,55 @@ function validateAndNormalizeVideoRequest(
 function buildVideoRequest(args, { profiles = null, availableModels = null, capabilityModel = null } = {}) {
   const prompt = String(args.prompt || "").trim();
   if (!prompt) throw Object.assign(new Error("缺少 --prompt"), { code: "invalid_request" });
-  if (["api-key", "api_key", "provider-id", "channel-id", "group-id"].some((key) => Object.hasOwn(args, key))) {
+  if (["api-key", "api_key", "provider-id", "provider_id", "channel-id", "channel_id", "group-id", "group_id"].some((key) => Object.hasOwn(args, key))) {
     throw Object.assign(new Error("外部 Skill 不接受内部凭据或路由参数"), { code: "unsupported_option" });
   }
   if (args.first_frame_url !== undefined || args.last_frame_url !== undefined) {
     throw Object.assign(new Error("首尾帧请使用 --first-frame / --last-frame 传本地文件或 relay file_id，不直接接收外部 URL"), { code: "invalid_request" });
   }
 
-  const duration = parseSecondsAndDuration(args);
-  if (duration > 8 && !args["confirm-spend"]) {
+  const { seconds, explicit: explicitDuration } = parseSecondsAndDuration(args);
+  if (explicitDuration && seconds > 8 && !args["confirm-spend"]) {
     throw Object.assign(new Error("长视频需要明确费用确认"), { code: "spend_confirmation_required" });
   }
 
+  const extraParams = parseExtraParams(args["extra-param"] ?? args.extra_param);
+  const controls = extractVideoControls(args, extraParams);
+  const requestedControls = Object.keys(controls);
   const refSummary = extractReferenceSummary(args);
   const resolution = args.resolution !== undefined && args.resolution !== true ? String(args.resolution) : "";
+  const aspectRatioRaw = args.aspect_ratio ?? args["aspect-ratio"];
+  const aspectRatio = aspectRatioRaw !== undefined && aspectRatioRaw !== true ? String(aspectRatioRaw).trim() : "";
 
   const choice = chooseVideoModel({
     prompt,
     model: args.model,
     availableModels,
     profiles,
-    duration,
+    duration: seconds,
+    explicitDuration,
     resolution,
+    aspectRatio,
     hasFirstLastFrame: refSummary.hasFirstLastFrame,
     hasFirstFrame: refSummary.hasFirstFrame,
     hasLastFrame: refSummary.hasLastFrame,
     imageCount: refSummary.imageCount,
     videoCount: refSummary.videoCount,
-    audioCount: refSummary.audioCount
+    audioCount: refSummary.audioCount,
+    requestedControls
   });
   if (!choice.model) {
     throw Object.assign(new Error("当前授权下没有可用视频模型"), { code: "model_unavailable" });
   }
 
   const resolved = resolveProfileCompat(profiles, choice.model);
-  // 按主站规范，prompt 原样直达模型，不再把中文元指令拼接进提示词正文。
-  const body = { model: choice.model, prompt, seconds: duration, duration };
-
-  const aspectRatio = args.aspect_ratio ?? args["aspect-ratio"];
-  if (aspectRatio !== undefined && aspectRatio !== true) body.aspect_ratio = String(aspectRatio);
+  const body = { model: choice.model, prompt };
+  if (explicitDuration && seconds !== null) body.seconds = seconds;
+  if (aspectRatio) body.aspect_ratio = aspectRatio;
   if (resolution) body.resolution = resolution;
-  if (typeof args.audio === "boolean") body.audio = args.audio;
+  for (const [key, value] of Object.entries(controls)) {
+    body[key] = value;
+  }
 
   const modelSpec =
     capabilityModel ||
@@ -535,7 +909,11 @@ function buildVideoRequest(args, { profiles = null, availableModels = null, capa
       ? availableModels.find((item) => String(item?.id || item?.model || item?.model_id || "") === choice.model)
       : null);
 
-  validateAndNormalizeVideoRequest(body, modelSpec, refSummary);
+  validateAndNormalizeVideoRequest(body, modelSpec, {
+    explicitDuration,
+    ...refSummary,
+    requestedControls
+  });
 
   return {
     ...body,
@@ -549,11 +927,27 @@ function buildVideoRequest(args, { profiles = null, availableModels = null, capa
 
 function normalizeVideoError(error) {
   const authError = runtime.normalizeAuthError(error);
-  const code = authError ? authError.code : String(error?.code || "video_request_failed").replace(/[^a-z0-9_\-]/gi, "_").slice(0, 64);
-  const known = new Set(["invalid_request", "spend_confirmation_required", "unsupported_option", "model_unavailable", "not_found", "timeout"]);
-  const result = authError || { code, message: known.has(code) ? String(error.message || "请求失败") : "视频服务暂时不可用，请稍后重试。" };
+  if (authError) {
+    if (error?.jobId) authError.job_id = String(error.jobId);
+    if (error?.resumeCommand) authError.resume_command = String(error.resumeCommand);
+    return authError;
+  }
+  const rawCode = String(error?.code || "video_request_failed").replace(/[^a-z0-9_\-]/gi, "_").slice(0, 64);
+  const isKnownSafe = SAFE_VIDEO_ERROR_CODES.has(rawCode);
+  const result = {
+    code: rawCode,
+    message: isKnownSafe
+      ? sanitizeErrorMessage(error?.message, "视频请求失败，请检查参数后重试。")
+      : "视频服务暂时不可用，请稍后重试。"
+  };
+  if (isKnownSafe && error?.param) result.param = String(error.param);
+  if (isKnownSafe && error?.allowedParameters) result.allowed_parameters = error.allowedParameters;
+  if (error?.requestId) result.request_id = String(error.requestId);
   if (error?.jobId) result.job_id = String(error.jobId);
   if (error?.resumeCommand) result.resume_command = String(error.resumeCommand);
+  if (["model_not_found", "model_unavailable", "model_not_allowed_for_key"].includes(rawCode)) {
+    result.hint = "可先运行 node scripts/video.mjs capabilities --format table 查看实时可用模型，或重新运行 node scripts/video.mjs auth login 刷新新模型授权";
+  }
   return result;
 }
 
@@ -649,7 +1043,7 @@ async function uploadReference(value, family, token, fetchImpl = globalThis.fetc
   const extension = path.extname(filePath).toLowerCase(); const mimeType = MIME_BY_EXTENSION[extension];
   if (!mimeType || !mimeType.startsWith(`${family}/`)) throw Object.assign(new Error("素材类型或大小不符合要求"), { code: "invalid_request" });
   const form = new FormData(); form.set("purpose", "video_reference"); form.set("file", new Blob([await fs.readFile(filePath)], { type: mimeType }), path.basename(filePath));
-  const response = await apiRequest("/v1/files", { method: "POST", token, body: form, fetchImpl });
+  const response = await apiRequest("/v1/files", { method: "POST", token, body: form, timeoutMs: UPLOAD_TIMEOUT_MS, fetchImpl });
   const fileId = String(response?.id || response?.file_id || "").trim();
   if (!isRelayFileId(fileId)) throw Object.assign(new Error("素材上传返回无效 file_id"), { code: "invalid_request" });
   return fileId;
@@ -722,11 +1116,20 @@ async function main(argv = process.argv.slice(2), fetchImpl = globalThis.fetch, 
   const args = parseVideoArgs(argv);
   if (args.command === "help") {
     return {
-      usage: "xsai-video auth|models|capabilities|create|status|watch|cancel|download",
-      options: ["--public", "--format json|table", "--model", "--seconds", "--duration", "--resolution", "--aspect-ratio", "--images", "--videos", "--audios", "--first-frame", "--last-frame", "--audio", "--confirm-spend", "--wait"]
+      usage: "xsai-video auth|models|capabilities|create|status|watch|cancel|download|check-update|upgrade",
+      options: [
+        "--public", "--format json|table", "--model", "--seconds", "--duration", "--resolution",
+        "--aspect-ratio", "--images", "--videos", "--audios", "--first-frame", "--last-frame",
+        "--generate-audio", "--audio", "--seed", "--negative-prompt", "--camera-movement",
+        "--style", "--style-preset", "--custom-style", "--skill-preset", "--custom-skill",
+        "--mute-voice", "--prompt-extend", "--watermark", "--previous-video", "--extra-param",
+        "--confirm-spend", "--wait", "--timeout", "--initial-delay", "--output", "--force"
+      ]
     };
   }
   if (args.command === "auth") return runtime.handleAuthCommand(args, fetchImpl);
+  if (args.command === "check-update") return runtime.checkUpdateStatus({ fetchImpl });
+  if (args.command === "upgrade" || args.command === "update") return runtime.upgradeSkill({ force: args.force === true, fetchImpl });
 
   if ((args.command === "models" || args.command === "capabilities") && args.public === true) {
     const catalog = await fetchLiveVideoCatalog({
@@ -760,22 +1163,23 @@ async function main(argv = process.argv.slice(2), fetchImpl = globalThis.fetch, 
 
   if (["status", "job"].includes(args.command)) return apiRequest(`/v1/videos/${encodeURIComponent(args._[1] || "")}`, { token, fetchImpl });
   if (args.command === "cancel") return apiRequest(`/v1/videos/${encodeURIComponent(args._[1] || "")}/cancel`, { method: "POST", token, body: {}, fetchImpl });
-  if (args.command === "download") return downloadJob(args._[1], args.output, fetchImpl, token);
+  if (args.command === "download") return runtime.attachUpdateNotice(await downloadJob(args._[1], args.output, fetchImpl, token), { fetchImpl });
 
   const profiles = await readProfiles();
   const isAuto = !args.model || args.model === "auto";
   const headers = isAuto ? { "x-xsai-media-routing": "auto" } : {};
 
   if (args.command === "create") {
-    // 先做纯本地参数校验，避免无效参数白跑网络与素材上传
     buildVideoRequest(args, { profiles });
 
     let request;
+    let selectedModelSpec = null;
     if (isAuto) {
       const catalog = await fetchLiveVideoCatalog({ token, fetchImpl, includePublic: true, publicOnly: false, requireRelay: true });
       request = buildVideoRequest(args, { profiles, availableModels: catalog.models });
       delete request._meta;
-      if (!catalog.models.some((item) => String(item?.id || "") === request.model && item.available !== false)) {
+      selectedModelSpec = catalog.models.find((item) => String(item?.id || "") === request.model) || null;
+      if (!selectedModelSpec || selectedModelSpec.available === false) {
         throw Object.assign(new Error("当前授权下模型不可用"), { code: "model_unavailable" });
       }
     } else {
@@ -795,21 +1199,55 @@ async function main(argv = process.argv.slice(2), fetchImpl = globalThis.fetch, 
         profileDoc: profiles
       });
       const capabilityModel = mergedSingle.models.find((item) => item.id === explicitModel) || null;
+      selectedModelSpec = capabilityModel;
       request = buildVideoRequest(args, { profiles, capabilityModel });
       delete request._meta;
     }
 
     Object.assign(request, await prepareVideoReferences(args, token, fetchImpl));
     headers["Idempotency-Key"] = crypto.randomUUID();
-    const created = await apiRequest("/v1/videos", { method: "POST", token, headers, body: request, fetchImpl });
-    if (!args.wait) return created;
+    let created;
+    try {
+      created = await apiRequest("/v1/videos", { method: "POST", token, headers, body: request, timeoutMs: CREATE_VIDEO_TIMEOUT_MS, fetchImpl });
+    } catch (error) {
+      if (isVideoParameterError(error) && !error?.allowedParameters) {
+        const summary = summarizeVideoAllowedParameters(selectedModelSpec);
+        if (summary) error.allowedParameters = summary;
+      }
+      throw error;
+    }
+    if (!args.wait) return runtime.attachUpdateNotice(created, { fetchImpl });
     const jobId = created?.id || created?.job_id || created?.request_id;
     if (!jobId) throw Object.assign(new Error("视频任务缺少任务 ID，无法等待"), { code: "submission_unknown" });
-    const watched = await watchStatuses({ ...watchOptions, jobId, timeoutMs: Math.max(1, Number(args.timeout || 900)) * 1000, initialDelayMs: Math.max(0, Number(args["initial-delay"] ?? 30)) * 1000, fetchStatus: () => authorizedRequest(`/v1/videos/${encodeURIComponent(jobId)}`, { fetchImpl }) });
-    return { ...watched, job_id: jobId };
+    const watched = await watchStatuses({
+      ...watchOptions,
+      jobId,
+      timeoutMs: Math.max(1, Number(args.timeout || 900)) * 1000,
+      initialDelayMs: Math.max(0, Number(args["initial-delay"] ?? 30)) * 1000,
+      fetchStatus: () => authorizedRequest(`/v1/videos/${encodeURIComponent(jobId)}`, { fetchImpl })
+    });
+    if (args.output && watched.status === "succeeded" && watched.data?.[0]?.url) {
+      const target = await downloadFile(watched.data[0].url, path.resolve(args.output), { fetchImpl });
+      return runtime.attachUpdateNotice({ ...watched, job_id: jobId, output: target }, { fetchImpl });
+    }
+    return runtime.attachUpdateNotice({ ...watched, job_id: jobId }, { fetchImpl });
   }
 
-  if (args.command === "watch") { const jobId = args._[1]; return watchStatuses({ ...watchOptions, jobId, timeoutMs: Math.max(1, Number(args.timeout || 900)) * 1000, initialDelayMs: Math.max(0, Number(args["initial-delay"] ?? 30)) * 1000, fetchStatus: () => authorizedRequest(`/v1/videos/${encodeURIComponent(jobId)}`, { fetchImpl }) }); }
+  if (args.command === "watch") {
+    const jobId = args._[1];
+    const watched = await watchStatuses({
+      ...watchOptions,
+      jobId,
+      timeoutMs: Math.max(1, Number(args.timeout || 900)) * 1000,
+      initialDelayMs: Math.max(0, Number(args["initial-delay"] ?? 30)) * 1000,
+      fetchStatus: () => authorizedRequest(`/v1/videos/${encodeURIComponent(jobId)}`, { fetchImpl })
+    });
+    if (args.output && watched.status === "succeeded" && watched.data?.[0]?.url) {
+      const target = await downloadFile(watched.data[0].url, path.resolve(args.output), { fetchImpl });
+      return runtime.attachUpdateNotice({ ...watched, job_id: jobId, output: target }, { fetchImpl });
+    }
+    return runtime.attachUpdateNotice(watched, { fetchImpl });
+  }
   throw Object.assign(new Error("未知命令"), { code: "invalid_request" });
 }
 
@@ -818,21 +1256,21 @@ export {
   buildVideoRequest,
   chooseVideoModel,
   fetchLiveVideoCatalog,
+  inputProfileMatches,
   isDirectRun,
   main,
   normalizeVideoError,
+  parseExtraParams,
+  parsePreviousVideoUrl,
   parseVideoArgs,
   prepareVideoReferences,
   readProfiles,
+  summarizeVideoAllowedParameters,
   uploadReference,
   validateAndNormalizeVideoRequest,
   watchStatuses
 };
 
-// 入口判断必须走 pathToFileURL：`file://${process.argv[1]}` 只在「纯 ASCII、无空格、
-// POSIX 绝对路径」下才碰巧成立。含空格或中文时 import.meta.url 是百分号编码的
-// (%20)，Windows 上 argv[1] 是 C:\... 而 import.meta.url 是 file:///C:/... ——
-// 两种情况都不相等，main() 一行不执行、退出码还是 0，技能表现为「静默失效」。
 function isDirectRun() {
   const entry = process.argv[1];
   if (!entry) return false;

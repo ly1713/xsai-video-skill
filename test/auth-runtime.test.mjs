@@ -167,8 +167,8 @@ test("video 命令行 24 小时无感版本提醒与版本对齐", async () => {
   const catalog = JSON.parse(fs.readFileSync(path.join(rootDir, "plugin-catalog.json"), "utf8"));
   assert.equal(SKILL_VERSION, pkg.version);
   assert.equal(catalog.version, pkg.version);
-  assert.equal(catalog.runtime_version, "0.7.0");
-  assert.equal(isNewerVersion("1.6.0", SKILL_VERSION), true);
+  assert.equal(catalog.runtime_version, "0.8.0");
+  assert.equal(isNewerVersion("1.7.0", SKILL_VERSION), true);
   assert.equal(isNewerVersion(SKILL_VERSION, SKILL_VERSION), false);
 
   const dir = makeTempDir("xsai-vid-update-");
@@ -192,23 +192,33 @@ test("video 命令行 24 小时无感版本提醒与版本对齐", async () => {
       const jsonOut = await rt.attachUpdateNotice({ media_type: "video", models: [] }, {
         force: true,
         fetchImpl: async () => new Response(JSON.stringify({
-          updates: [{ plugin_id: "xsai-video-skill", current_version: SKILL_VERSION, latest_version: "1.6.0" }]
+          updates: [{ plugin_id: "xsai-video-skill", current_version: SKILL_VERSION, latest_version: "1.7.0" }]
         }), { status: 200 })
       });
-      assert.equal(jsonOut.update_notice.latest_version, "1.6.0");
+      assert.equal(jsonOut.update_notice.latest_version, "1.7.0");
 
       const cachedNotice = await rt.checkForUpdate({
         fetchImpl: async () => { throw new Error("cached"); }
       });
-      assert.equal(cachedNotice.latest_version, "1.6.0");
+      assert.equal(cachedNotice.latest_version, "1.7.0");
 
       const attachedText = await rt.attachUpdateNotice({ _rawText: "table\n" }, {
         force: true,
         fetchImpl: async () => new Response(JSON.stringify({
-          updates: [{ plugin_id: "xsai-video-skill", current_version: SKILL_VERSION, latest_version: "1.6.0" }]
+          updates: [{ plugin_id: "xsai-video-skill", current_version: SKILL_VERSION, latest_version: "1.7.0" }]
         }), { status: 200 })
       });
-      assert.match(attachedText._rawText, /xsai-video-skill 有新版本 v1\.6\.0/);
+      assert.match(attachedText._rawText, /xsai-video-skill 有新版本 v1\.7\.0/);
+
+      assert.equal(typeof rt.checkUpdateStatus, "function");
+      assert.equal(typeof rt.upgradeSkill, "function");
+      const checkRes = await rt.checkUpdateStatus({
+        fetchImpl: async () => new Response(JSON.stringify({
+          updates: [{ plugin_id: "xsai-video-skill", current_version: SKILL_VERSION, latest_version: "1.7.0" }]
+        }), { status: 200 })
+      });
+      assert.equal(checkRes.status, "update_available");
+      assert.equal(checkRes.upgrade_command, "xsai-skill upgrade");
 
       clock += 24 * 60 * 60 * 1000 + 5;
       const errSilent = await rt.checkForUpdate({ force: true, fetchImpl: () => new Promise(() => {}) });

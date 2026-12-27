@@ -1,7 +1,173 @@
 {
   "schema_version": 2,
-  "updated_at": "2026-12-14",
+  "updated_at": "2026-12-27",
   "models": {
+    "happywan": {
+      "media_type": "video",
+      "display_name": "HappyWan",
+      "provider": "阿里云",
+      "family": "happywan",
+      "evidence_level": "documented",
+      "positioning": "超长 4–45 秒与最多 50 张参考图 / 10 段音频的视频模型（480P ¥4.5 / 720P ¥7.8 / 1080P ¥14 按分辨率计费）。",
+      "best_for": [
+        "31–45 秒长视频或超多角色/场景参考图（最多 50 图 + 10 音）",
+        "480P / 720P / 1080P 多档位按分辨率固定计费"
+      ],
+      "avoid_when": [
+        "需要传参考视频 videos（全档位不支持参考视频）",
+        "同时传首尾帧与参考素材（两者互斥，二选一）"
+      ],
+      "official_usage_logic": {
+        "prompt_formula": "[主体与动作] + [场景与环境] + [镜头与运镜] + [声音提示]",
+        "key_rules": [
+          "seconds 省略时默认 5 秒；默认 480P。",
+          "首尾帧与参考素材互斥；不支持参考视频 videos。",
+          "仅在能力卡 optionalControls 包含时传 prompt_extend / watermark / generate_audio / seed。"
+        ]
+      },
+      "community_feedback": {
+        "praised": ["50 张参考图上限远高于常规模型，45 秒单条长片省去频繁拼接"],
+        "pitfalls": ["分辨率大小写为 480P / 720P / 1080P（CLI 会自动规范）；不支持参考视频"],
+        "pro_tips": ["先用 480P 试片验证动作，满意后再上 720P 或 1080P"]
+      },
+      "routing_signals": {
+        "tier_rank": 88,
+        "max_seconds": 45,
+        "supports_real_human_face": true,
+        "avoid_real_human_face": false,
+        "supports_audio_reference": true,
+        "supports_first_last_frame": true,
+        "max_images": 50,
+        "max_videos": 0,
+        "max_audios": 10,
+        "cost_tier": "mid"
+      },
+      "prompt_strategy": "写清主体、连贯动作、场景与镜头；首尾帧与参考数组二选一，不传 videos。",
+      "strengths": ["4–45 秒时长", "最多 50 图 + 10 音频参考", "按分辨率分档固定价"],
+      "weaknesses": ["不支持参考视频", "首尾帧与参考素材互斥"],
+      "supported_inputs": ["text_prompt", "reference_image", "reference_audio", "first_frame", "last_frame"]
+    },
+    "muse-video-60s": {
+      "media_type": "video",
+      "display_name": "Muse Video 60s",
+      "provider": "Muse",
+      "family": "muse-video",
+      "evidence_level": "documented",
+      "positioning": "全站最长 1–60 秒高性价比导演控制模型（¥3.2/条，720p），支持运镜/风格/技能预设与源视频续写。",
+      "best_for": [
+        "需要 46–60 秒超长视频或极低单价（¥3.2/条）长片创作",
+        "显式运镜控制（--camera-movement）、风格预设（--style / --style-preset）、技能预设（--skill-preset）",
+        "基于已有公网 MP4 续写（传 --videos，seconds 须比源片长至少 1 秒且不超过 60）"
+      ],
+      "avoid_when": [
+        "需要上传参考音频 audios（不支持参考音频）",
+        "超过 4 张参考图（最多 4 图 + 1 视频）",
+        "误传 previous_video（muse-video-60s 续写走 videos，不传 previous_video）"
+      ],
+      "official_usage_logic": {
+        "prompt_formula": "[主体与动作] + [场景与节奏] + [搭配 --camera-movement / --style / --negative-prompt]",
+        "key_rules": [
+          "支持 camera_movement、skill_preset、custom_skill、style、style_preset、custom_style、mute_voice、negative_prompt、seed。",
+          "风格预设可选 cinematic_realistic / 2d_anime / 3d_xianxia / american_comic / cyberpunk_neon / cyberpunk_noir / dark_ink_wuxia / ecommerce_ugc / none。",
+          "续写用 videos 传一个公网 MP4，不要传 previous_video。"
+        ]
+      },
+      "community_feedback": {
+        "praised": ["¥3.2/条 支持到 60 秒且风格/运镜参数丰富"],
+        "pitfalls": ["不支持参考音频；最多 4 张参考图"],
+        "pro_tips": ["需要纯环境音关闭人声配音可传 --mute-voice=true"]
+      },
+      "routing_signals": {
+        "tier_rank": 86,
+        "max_seconds": 60,
+        "supports_real_human_face": true,
+        "avoid_real_human_face": false,
+        "supports_audio_reference": false,
+        "supports_first_last_frame": true,
+        "max_images": 4,
+        "max_videos": 1,
+        "max_audios": 0,
+        "is_draft_friendly": true,
+        "cost_tier": "budget"
+      },
+      "prompt_strategy": "结合 --camera-movement / --style-preset / --skill-preset 描述主体动作与时间线，续写走 videos。",
+      "strengths": ["1–60 秒超长时长", "¥3.2/条 低价", "完整运镜/风格/技能/静音控制"],
+      "weaknesses": ["不支持参考音频", "最多 4 张参考图", "仅 720p"],
+      "supported_inputs": ["text_prompt", "reference_image", "reference_video", "first_frame", "last_frame"]
+    },
+    "muse-video-2.0": {
+      "media_type": "video",
+      "display_name": "Muse Video 2.0",
+      "provider": "Muse",
+      "family": "muse-video",
+      "evidence_level": "documented",
+      "positioning": "Muse 2.0 导演控制模型，支持 @Image1/@Video1/@Audio1 引用与 --previous-video HTTPS 续写。",
+      "best_for": [
+        "需要 @Image1/@Video1/@Audio1 精确素材引用与运镜/风格预设",
+        "使用 --previous-video 公网 HTTPS 视频做连续续写"
+      ],
+      "avoid_when": [
+        "未核对实时能力卡确认当前上线状态"
+      ],
+      "official_usage_logic": {
+        "prompt_formula": "[@Image1/@Video1/@Audio1 职责] + [主体动作] + [搭配 --camera-movement / --style]",
+        "key_rules": [
+          "续写使用 --previous-video 传单个公网 https:// 地址。",
+          "默认 4 秒；可选控制项以实时 capabilities 为准。"
+        ]
+      },
+      "community_feedback": {
+        "praised": ["运镜与风格预设控片能力强"],
+        "pitfalls": ["previous_video 仅接受公网 https:// 地址"],
+        "pro_tips": ["先查 capabilities --model muse-video-2.0 确认在线状态和档位"]
+      },
+      "routing_signals": {
+        "tier_rank": 84,
+        "max_seconds": 15,
+        "supports_real_human_face": true,
+        "avoid_real_human_face": false,
+        "supports_audio_reference": true,
+        "supports_first_last_frame": true,
+        "cost_tier": "mid"
+      },
+      "prompt_strategy": "使用 @Image1/@Video1/@Audio1 引用素材并配合运镜和风格参数。",
+      "strengths": ["运镜/风格/技能控制丰富", "支持 HTTPS 视频续写"],
+      "weaknesses": ["须以实时 capabilities 确认在线与上限"],
+      "supported_inputs": ["text_prompt", "reference_image", "reference_video", "reference_audio", "first_frame", "last_frame"]
+    },
+    "kling-4.5": {
+      "media_type": "video",
+      "display_name": "Kling 4.5",
+      "provider": "快手",
+      "family": "kling",
+      "evidence_level": "observed",
+      "positioning": "快手可灵 4.5 视频模型（上线状态与档位以实时能力卡为准）。",
+      "best_for": ["动作物理流畅度与影视镜头表现"],
+      "avoid_when": ["图片、首帧、尾帧合计超过 2 张（按秒版上限合计 2 张，不要重复传同一素材）"],
+      "official_usage_logic": {
+        "prompt_formula": "[主体与动作] + [环境光线] + [镜头运动]",
+        "key_rules": ["images 第一张为首帧、第二张为尾帧，图片与首尾帧合计最多两张。"]
+      },
+      "community_feedback": {
+        "praised": ["动作连贯自然"],
+        "pitfalls": ["注意参考图与首尾帧合计上限"],
+        "pro_tips": ["先查 capabilities --format table 确认实时档位和价格"]
+      },
+      "routing_signals": {
+        "tier_rank": 82,
+        "max_seconds": 15,
+        "supports_real_human_face": true,
+        "avoid_real_human_face": false,
+        "supports_audio_reference": false,
+        "supports_first_last_frame": true,
+        "max_images": 2,
+        "cost_tier": "mid"
+      },
+      "prompt_strategy": "聚焦主体动作、环境光线和单镜头运动，避免超过 2 张图/帧。",
+      "strengths": ["动作流畅", "影视构图"],
+      "weaknesses": ["图片与首尾帧合计最多 2 张"],
+      "supported_inputs": ["text_prompt", "reference_image", "first_frame", "last_frame"]
+    },
     "seedance2.5": {
       "media_type": "video",
       "display_name": "Seedance 2.5 卡脸（30秒 720p）",
@@ -448,6 +614,72 @@
     }
   },
   "families": [
+    {
+      "family": "阿里云 HappyWan 视频家族",
+      "pattern": "^happywan",
+      "match_note": "按 HappyWan 家族规则匹配（最高 45s、50 图、首尾帧与参考数组互斥、不支持 videos）",
+      "profile": {
+        "media_type": "video",
+        "provider": "阿里云",
+        "family": "happywan",
+        "evidence_level": "documented",
+        "positioning": "HappyWan 超长时长与多图参考视频模型。",
+        "best_for": ["31–45 秒长视频", "多参考图一致性"],
+        "avoid_when": ["传入参考视频 videos"],
+        "official_usage_logic": {
+          "prompt_formula": "[主体与动作] + [场景环境] + [镜头运动] + [声音]",
+          "key_rules": ["首尾帧与参考素材互斥；不支持 videos。"]
+        },
+        "community_feedback": {
+          "praised": ["参考图上限高、时长长"],
+          "pitfalls": ["不支持参考视频"],
+          "pro_tips": ["以实时 capabilities 档位价格为准"]
+        },
+        "routing_signals": {
+          "tier_rank": 86,
+          "max_seconds": 45,
+          "supports_real_human_face": true,
+          "avoid_real_human_face": false,
+          "supports_audio_reference": true,
+          "supports_first_last_frame": true,
+          "max_images": 50,
+          "max_videos": 0
+        },
+        "prompt_strategy": "写清主体、连贯动作、场景与镜头；不传参考视频。"
+      }
+    },
+    {
+      "family": "Muse Video 家族",
+      "pattern": "^muse-video",
+      "match_note": "按 Muse Video 家族规则匹配（支持运镜/风格/技能预设与静音控制）",
+      "profile": {
+        "media_type": "video",
+        "provider": "Muse",
+        "family": "muse-video",
+        "evidence_level": "documented",
+        "positioning": "Muse Video 导演控制系列，支持丰富运镜/风格/技能控制参数。",
+        "best_for": ["长视频创作", "精细运镜与风格预设"],
+        "avoid_when": ["未核对实时 optionalControls"],
+        "official_usage_logic": {
+          "prompt_formula": "[主体动作] + [场景节奏] + [运镜/风格参数]",
+          "key_rules": ["按实时 capabilities 的 optionalControls 传入控制参数。"]
+        },
+        "community_feedback": {
+          "praised": ["参数丰富、性价比高"],
+          "pitfalls": ["60s 续写走 videos 而非 previous_video"],
+          "pro_tips": ["纯环境声可设 --mute-voice=true"]
+        },
+        "routing_signals": {
+          "tier_rank": 85,
+          "max_seconds": 60,
+          "supports_real_human_face": true,
+          "avoid_real_human_face": false,
+          "supports_audio_reference": false,
+          "supports_first_last_frame": true
+        },
+        "prompt_strategy": "搭配运镜与风格控制项描述主体动作和节奏。"
+      }
+    },
     {
       "family": "ByteDance Seedance 2.5 家族",
       "pattern": "^seedance[-_]?2\\.5",

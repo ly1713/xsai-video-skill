@@ -344,14 +344,14 @@ test("duration 与 seconds 必须是大于 0 的整数秒，且两者冲突时�
 test("duration / seconds 合法值和缺省值都通过且不污染 prompt", async () => {
   const profiles = await readProfiles();
   const r1 = buildVideoRequest({ prompt: "雪地奔跑", model: "seedance2.5" }, { profiles });
-  assert.equal(r1.duration, 8);
+  assert.equal(r1.duration, undefined);
   assert.equal(r1.seconds, 8);
   assert.equal(r1.prompt, "雪地奔跑");
   assert.doesNotMatch(r1.prompt, /模型专用制作约束/);
 
   const r2 = buildVideoRequest({ prompt: "x", seconds: "15", "confirm-spend": true }, { profiles });
   assert.equal(r2.seconds, 15);
-  assert.equal(r2.duration, 15);
+  assert.equal(r2.duration, undefined);
 });
 
 test("轮询超时返回 job_id 和 resume_command，方便原任务续查", async () => {
@@ -625,7 +625,9 @@ test("create 自动模式拉取实时能力并提交干净请求与幂等键", a
     assert.equal(res.id, "vid_job_999");
     assert.equal(submitted[0].body.model, "minimax-h3");
     assert.equal(submitted[0].body.seconds, 6);
-    assert.equal(submitted[0].body.audio, false);
+    assert.equal(submitted[0].body.generate_audio, false);
+    assert.equal(submitted[0].body.audio, undefined);
+    assert.equal(submitted[0].body.duration, undefined);
     assert.equal(submitted[0].body.prompt, "人物近景微表情与对白");
     assert.doesNotMatch(submitted[0].body.prompt, /模型专用制作约束/);
     assert.equal(submitted[0].headers["x-xsai-media-routing"], "auto");
@@ -637,11 +639,12 @@ test("create 自动模式拉取实时能力并提交干净请求与幂等键", a
   }
 });
 
-test("plugin-catalog.json 安装文件清单完整且包含 catalog.mjs 与 model-profiles.json", () => {
+test("plugin-catalog.json 安装文件清单完整且包含 catalog.mjs、model-profiles.json 与 prompt-playbook.md", () => {
   const catalog = JSON.parse(fs.readFileSync(path.join(ROOT, "plugin-catalog.json"), "utf8"));
   const files = catalog?.install_payload?.files || [];
   assert.ok(files.includes("runtime/catalog.mjs"), "install_payload.files 必须包含 runtime/catalog.mjs");
   assert.ok(files.includes("references/model-profiles.json"));
+  assert.ok(files.includes("references/prompt-playbook.md"));
   for (const rel of files) {
     assert.ok(fs.existsSync(path.join(ROOT, rel)), `清单文件缺失: ${rel}`);
   }

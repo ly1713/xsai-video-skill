@@ -5,21 +5,20 @@ description: 用户要生成视频、文生视频、图生视频、让图片动�
 
 # 星算外部视频 Skill
 
-视频任务都是异步任务。命令只使用设备授权后的受限 Token，任务、素材和结果按共享 Grant 隔离。真实创建会扣费；长时长、批量和多素材任务必须由用户明确确认。
+视频任务都是异步任务。命令只使用设备授权后的受限 Token，任务、素材和结果按共享 Grant 隔离。真实创建会扣费；超过 8 秒、批量和多素材任务必须由用户明确确认。
 
-**模型清单、价格与分辨率分档能力会随主站实时更新**，不再写死旧模型列表。
+**模型清单、价格、分辨率分档与 `inputProfiles` 控制项会随主站实时更新**，不再写死旧模型列表。
 
 ## Agent 标准 4 步工作流
 
-1. **先查实时可用模型与分档参数表**（已登录跑 `capabilities --format table`，未登录先预览主站可加 `--public`）：
+1. **先查实时可用模型与分档参数矩阵**（已登录跑 `capabilities --format table`，未登录先预览主站可加 `--public`）：
    ```bash
    node scripts/video.mjs capabilities --format table
    ```
-   - `capabilities` / `models` 会实时融合 Relay 账户能力卡（`/v1/videos/capabilities` + 过滤后的视频 `/v1/models`）、主站实时参数参考（`model-api-reference.txt`）、主站可调用清单（`api-models.txt`）以及 `references/model-profiles.json`。
-   - **不再混入聊天/嵌入模型**；所有时长、画幅、参考素材上限和首尾帧支持以实时输出为准。
-2. **按特长和硬约束选模型**：参考下方「视频模型特长对比表」决定 `--model`，或省略 `--model` / 传 `--model auto`，由脚本结合实时能力卡（秒数、首尾帧、参考音频、真人不卡脸意图、草稿预算等）动态选出在线模型。
-3. **按所选模型官方公式撰写干净 `--prompt`**：脚本会把 `--prompt` **原样直达模型**（不会拼接中文元指令），请按不同模型家族（Seedance / MiniMax H3 / Omni）的官方公式写提示词。
-4. **核对分档参数表后提交**：注意不同分辨率档位能力不同（且如 `720P` / `768P` / `1080P` 等大小写不同，脚本会自动规范），超过 8 秒须显式加 `--confirm-spend`。
+   - `capabilities` / `models` 会实时融合 Relay 账户能力卡（`/v1/videos/capabilities` 的 `variants` + `inputProfiles`）、过滤后的视频 `/v1/models`、主站参数参考（`model-api-reference.txt`）、主站目录（`api-models.txt`）及 `references/model-profiles.json`。
+2. **按特长和硬约束选模型**：结合下方选型表与实时状态决定 `--model`，或省略 `--model` / 传 `--model auto` 由脚本按实时 `inputProfiles`（时长、画幅、首帧/成对/互斥、参考素材总数、可选控制项、真人不卡脸、预算）动态选出在线模型。
+3. **按所选模型官方公式撰写干净 `--prompt`**：先按需查阅 [references/prompt-playbook.md](references/prompt-playbook.md)（各模型公式、6 大热门场景模板与避坑反例）；脚本将 `--prompt` **原样直达模型**（不拼中文元指令）。参数校验失败时错误 JSON 会附带 `allowed_parameters`，可直接照它一轮修正。
+4. **一步创建+轮询+下载**：核对分档参数表后提交，推荐 `--wait --output ./result.mp4`；超过 8 秒须显式加 `--confirm-spend`；**请求体只发 `seconds`（不再发废弃 `duration` 字段）**，固定时长模型自动省略 `seconds`。
 
 ## 命令一览
 
@@ -28,85 +27,77 @@ node scripts/video.mjs auth login --scope media.list_models,media.read_capabilit
 
 # 实时模型与全分档参数矩阵（加 --format table 输出清晰 Markdown 表；未登录可加 --public）
 node scripts/video.mjs capabilities --format table
-node scripts/video.mjs capabilities --model seedance2.5 --format table
+node scripts/video.mjs capabilities --model happywan --format table
 node scripts/video.mjs capabilities --public --format table
 node scripts/video.mjs models [--format table] [--public]
 
-# 提交异步视频任务（默认立即返回 job_id；需要等待结果加 --wait）
-node scripts/video.mjs create --prompt "..." [--model MODEL|auto] [--seconds 8] [--resolution 720p] [--aspect-ratio 16:9] [--confirm-spend]
-node scripts/video.mjs create --prompt "..." --wait --timeout 900 [--initial-delay 30]
+# 提交异步视频任务（默认立即返回 job_id；加 --wait --output 一步等完下载）
+node scripts/video.mjs create --prompt "..." [--model MODEL|auto] [--seconds 5] [--resolution 720p] [--aspect-ratio 16:9] [--confirm-spend] [--wait --timeout 900 --initial-delay 30 --output ./result.mp4]
 node scripts/video.mjs create --prompt "..." --first-frame ./start.png --last-frame ./end.png --resolution 720p
 node scripts/video.mjs create --prompt "..." --images ./ref.png --videos ./source.mp4 --audios ./voice.wav
+node scripts/video.mjs create --model muse-video-60s --prompt "..." --camera-movement orbit --style-preset cyberpunk_neon --negative-prompt "blur" --mute-voice=true --seed 42
 
-# 状态查询、轮询、取消与下载
+# 状态查询、恢复轮询、取消与下载
 node scripts/video.mjs status JOB_ID
-node scripts/video.mjs watch JOB_ID --timeout 900 [--initial-delay 30]
+node scripts/video.mjs watch JOB_ID --timeout 900 [--initial-delay 30] [--output ./result.mp4]
 node scripts/video.mjs cancel JOB_ID
 node scripts/video.mjs download JOB_ID --output ./result.mp4
+
+# 检查更新与一键升级（升级前须征得用户确认）
+node scripts/video.mjs check-update
+node scripts/video.mjs upgrade [--force]
 ```
 
 ## 视频模型特长对比与选型表（基线参考，以 `capabilities` 实时输出为准）
 
-完整官方使用逻辑、社区真实反馈与新模型家族兜底规则见 `references/model-profiles.json`。
+| 模型 ID | 厂商 | 参考价 | 时长范围 | 分辨率档位 | 核心定位与避坑 |
+| --- | --- | --- | --- | --- | --- |
+| `happywan` | 阿里云 | 按档¥4.5/7.8/14 | 4–45s | `480P`/`720P`/`1080P` | **超长多图**：最多 50 图 + 10 音；**不支持 `videos`**；首尾帧与参考数组互斥 |
+| `muse-video-60s` | Muse | ¥3.2/条 | 1–60s | `720p` | **最长 60s 低价导演模型**：支持运镜/风格/技能预设与静音；续写走 `videos`（勿传 `previous_video`）；**不支持 `audios`** |
+| `seedance2.5` | 字节跳动 | ¥9/条 | 4–30s | `480p`/`720p`/`1080p`/`4K` | **长镜头旗舰**：30 图 + 10 视 + 10 音；含真人正脸易卡脸；`4K` 不支持首尾帧 |
+| `seedance2.5-noface` | 字节跳动 | ¥12/条 | 4–30s | `480p`/`720P`/`1080p`/`4K` | **真人长镜头不卡脸**：全档位不支持首尾帧；`720P` 大写 |
+| `seedance-2.0` | 字节跳动 | ¥8.7/条 | 4–15s | `480p`/`720p`/`1080p` | 经典分镜；`1080p` 上限 5 图且不支持首尾帧；`480p` 首尾帧需成对且与参考互斥 |
+| `seedance-2.0-noface` | 字节跳动 | ¥9.9/条 | 4–15s | `480p`/`720p`/`1080p` | 真人不卡脸 + `480p`/`720p` 首尾帧 |
+| `seedance-2.0-fast` | 字节跳动 | ¥4.9/条 | 4–15s | `480p`/`720p` | 中价快速 720p 交付 |
+| `seedance-2.0-mini` | 字节跳动 | ¥2.9/条 | 4–15s | `480p`/`720p` | Seedance 抽卡草稿机 |
+| `minimax-h3` | MiniMax | ¥5/条 | 4–15s | `2K`/`768P`/`标准` | 演技/微表情/对白/立体声王者；`标准` 档不支持首尾帧和 `videos` |
+| `omni` | Google | ¥2.43/条 | 3–15s | `360P`/`720p`/`1080P`/`4K` | 低价多模态 + 低价 4K；**全档位不支持 `audios`**；部分组合仅支持首帧 |
 
-| 模型 ID | 厂商 | 站内参考价 | 时长范围 | 分辨率档位 | 核心定位与最擅长场景 | 官方提示词要点 & 社区关键避坑 |
-| --- | --- | --- | --- | --- | --- | --- |
-| `seedance2.5` | 字节跳动 | ¥9/条 | 4–30s | `480p`/`720p`/`1080p`/`4K` | **长镜头旗舰**：16–30s 一镜到底、跨镜头一致、最多 30 图 + 10 视 + 10 音、原生音画同步 | **公式**：`[全局风格与@素材职责]+[主体]+[分段动作]+[环境]+[单运镜]+[音频]`。<br>**避坑**：含**真人正脸易卡脸**；`4K` 档不支持首尾帧 |
-| `seedance2.5-noface` | 字节跳动 | ¥12/条 | 4–30s | `480p`/`720P`/`1080p`/`4K` | **真人长镜头不卡脸**：上传真人照片/主播/代言人 + 30s + 30 图/10 视/10 音 | **避坑**：**全档位均不支持首尾帧**！既要不卡脸又要首尾帧请用 `seedance-2.0-noface`；720p 档名大写 `720P` |
-| `seedance-2.0` | 字节跳动 | ¥8.7/条 | 4–15s | `480p`/`720p`/`1080p` | **经典分镜**：4–15s 动作与硬物理、480p/720p 首尾帧转场（9 图/3 视/3 音） | **避坑**：含真人易卡脸；`1080p` 不支持首尾帧且上限 5 图；`480p` 首尾帧必须成对；首尾帧与参考素材互斥 |
-| `seedance-2.0-noface` | 字节跳动 | ¥9.9/条 | 4–15s | `480p`/`720p`/`1080p` | **真人不卡脸 + 首尾帧**：唯一同时不卡真人脸且 480p/720p 支持首尾帧的 Seedance 通道 | **避坑**：`1080p` 档不支持首尾帧且上限 5 图；首尾帧与参考素材二选一 |
-| `seedance-2.0-fast` | 字节跳动 | ¥4.9/条 | 4–15s | `480p`/`720p` | **中价快出**：480p/720p 快速交付、比稿演示（支持首尾帧与 9 图/3 视/3 音） | **避坑**：最高仅 720p；纯试错草稿用 `mini` 更省 |
-| `seedance-2.0-mini` | 字节跳动 | ¥2.9/条 | 4–15s | `480p`/`720p` | **Seedance 抽卡草稿机**：速度约快 2 倍，用低价测通运镜与提示词后再切 `2.5` 出大片 | **社区工作流**：先 `mini` 跑通运镜构图，再零改动换 `seedance2.5` 出 1080p/30s 终版 |
-| `minimax-h3` | MiniMax | ¥5/条 | 4–15s | `2K`/`768P`/`标准` | **演技/微表情/对白/立体声王者**：人物自然表情口型、电商商品物理质感、2K 高性价比 | **公式**：三段式 `1.素材说明 2.核心创意 3.分镜时间线`。<br>**避坑**：懒人短提示词必出“失重漂浮感”，须写具体物理动词；`标准` 档不支持首尾帧和 `videos` |
-| `omni` | Google | **¥2.43/条** | 3–15s（`720p` 支持到 **40s**） | `360P`/`720p`/`1080P`/`4K` | **全站最低价 + 40 秒 720p + 低价 4K**：科普逻辑、电影镜头术语、多图参考迭代改片 | **公式**：重点前置、单镜单动作；**对白用冒号不用引号**（防硬字幕）；加 `Audio:` 声效。<br>**避坑**：**全档位不支持 `audios`**；长作文多事件必崩坏 |
-
-## CLI 参数与分模型/分档核心约束表
-
-### CLI 参数接口总表
+## CLI 全量参数接口表
 
 | CLI 标志 | API 字段 | 说明与本地校验 |
 | --- | --- | --- |
 | `--prompt` | `prompt` *(必填)* | 按官方公式撰写的提示词（原样直达模型） |
-| `--model` | `model` | 省略或 `auto` 时按实时能力卡与硬约束自动选型 |
-| `--seconds` / `--duration` | `seconds`（兼容 `duration`） | 正整数秒（默认 `8`）；超过 8 秒须加 `--confirm-spend`；与各模型/档位允许值比对 |
-| `--resolution` | `resolution` | 分辨率档位；脚本自动规范大小写（如 `720p`→`720P`、`1080p`→`1080P`、`768p`→`768P`、`4k`→`4K`） |
-| `--aspect-ratio` | `aspect_ratio` | 画幅比例，按所选模型/档位白名单校验 |
-| `--images` | `images` | 本地图片或 `file_id`（先上传 `/v1/files`，单文件 <= 20 MiB） |
-| `--videos` | `videos` | 本地视频或 `file_id`（先上传 `/v1/files`，单文件 <= 200 MiB） |
-| `--audios` | `audios` | 本地音频或 `file_id`（先上传 `/v1/files`，单文件 <= 50 MiB） |
-| `--first-frame` / `--last-frame` | `first_image_url` / `last_image_url` | 本地首尾帧图片或 `file_id`（仅接受本地文件或 `file_id`，拒绝外部 URL） |
-| `--audio` | `audio` | 布尔字面量 `true\|false` |
-| `--confirm-spend` / `--wait` | *(本地控制)* | 布尔字面量仅认 `true\|false\|1\|0\|yes\|no\|on\|off`；`--confirm-spend=false` 不会绕过长视频确认 |
-
-### 分档能力关键差异速查（提交前务必注意，实时变化以 `capabilities --format table` 为准）
-
-| 模型 ID | 档位 | `seconds` | 参考素材上限（图/视/音） | 首尾帧 & 互斥规则 |
-| --- | --- | --- | --- | --- |
-| `minimax-h3` | `2K` / `768P` | `4..15` | 9 / 3 / 3 | 支持首尾帧（与参考素材二选一） |
-| `minimax-h3` | `标准`（不传 resolution） | `4..15` | 9 / **0(不支持)** / 3 | **不支持首尾帧与参考视频** |
-| `omni` | `360P` / `1080P` / `4K` | `3..15` | 10 / 3 / **0(不支持)** | 支持首尾帧（与参考素材二选一）；**全档位不支持 `audios`** |
-| `omni` | `720p` | `3..15, 20, 30, 40` | 10 / 3 / **0(不支持)** | 支持首尾帧（与参考素材二选一）；唯一 40 秒档 |
-| `seedance-2.0` / `2.0-noface` | `1080p` | `4..15` | **5** / 3 / 3 | **1080p 档不支持首尾帧且参考图上限 5 张** |
-| `seedance-2.0` / `2.0-noface` | `480p` / `720p` | `4..15` | 9 / 3 / 3 | 支持首尾帧（与参考素材二选一；`seedance-2.0` `480p` 首尾帧必须成对） |
-| `seedance-2.0-fast` / `2.0-mini` | `480p` / `720p` | `4..15` | 9 / 3 / 3 | 支持首尾帧（与参考素材二选一） |
-| `seedance2.5` | `480p` / `720p` / `1080p` | `4..30` | **30 / 10 / 10** | 支持首尾帧 |
-| `seedance2.5` | `4K` | `4..30` | **30 / 10 / 10** | **4K 档不支持首尾帧** |
-| `seedance2.5-noface` | `480p` / `720P` / `1080p` / `4K` | `4..30` | **30 / 10 / 10** | **全档位不支持首尾帧**（`720P` 为大写） |
+| `--model` | `model` | 省略或 `auto` 时按实时能力卡与 `inputProfiles` 自动选型 |
+| `--seconds` / `--duration` | `seconds` | 正整数秒（**不再发废弃 `duration`**）；未传时固定时长档自动省略，其余按档位选 `<=8` 的合法默认值；超过 8 秒须 `--confirm-spend` |
+| `--resolution` | `resolution` | 自动规范大小写（如 `720p`→`720P`、`1080p`→`1080P`、`768p`→`768P`、`4k`→`4K`） |
+| `--aspect-ratio` | `aspect_ratio` | 按所选模型/档位白名单校验 |
+| `--images` / `--videos` / `--audios` | 同名字段 | 本地素材或 `file_id`（先上传 `/v1/files`，上传超时 120s；图≤20MiB、视≤200MiB、音≤50MiB） |
+| `--first-frame` / `--last-frame` | `first_image_url` / `last_image_url` | 本地首尾帧或 `file_id`；按 `inputProfiles.frames`（`none`/`first`/`pair`/`optional`）精确校验 |
+| `--generate-audio`（兼容 `--audio`） | `generate_audio` | 布尔字面量，仅 `optionalControls` 支持时传 |
+| `--seed` | `seed` | 整数随机种子，仅 `optionalControls` 支持时传 |
+| `--negative-prompt` | `negative_prompt` | 负向提示词 |
+| `--camera-movement` | `camera_movement` | 运镜控制（如 `orbit` / `tracking_shot`） |
+| `--style` / `--style-preset` / `--custom-style` | 同名下划线字段 | 风格预设与补充描述（如 `muse-video-*`） |
+| `--skill-preset` / `--custom-skill` | 同名下划线字段 | 调度技能预设（逗号分隔） |
+| `--mute-voice` / `--prompt-extend` / `--watermark` | 同名下划线字段 | 布尔控制项 |
+| `--previous-video` | `previous_video` | 续写源视频（**仅允许公网 `https://` 地址**，拒绝内网/回环/凭据） |
+| `--extra-param` | 自定义声明字段 | `key=value`（可重复），透传新模型声明字段（拒绝内部凭据/路由键） |
+| `--confirm-spend` / `--wait` / `--output` | 本地控制 | 布尔字面量只认 `true\|false\|1\|0\|yes\|no\|on\|off`；`--output` 配合 `--wait`/`watch` 一步落盘 |
 
 ## 异步轮询与防重安全规则
 
-- 默认省略 `--model` 或传 `--model auto`。明确指定模型时固定该模型。自动档仅在中转确认选路失败且尚未发出生成请求时尝试同组、不涨价的备选。
-- 遇到超时、断线或状态未知，禁止再次创建任务；有 `job_id` 时只查询原任务（超时会返回 `job_id` 和可直接恢复的 `resume_command`）。
-- `create` 默认立即返回 `job_id`；需要等待时加 `--wait`，`watch` 默认在提交后 30 秒才第一次查询并按服务端建议间隔轮询。
+- 默认省略 `--model` 或传 `--model auto`。明确指定模型时固定该模型。自动档在中转提交前确认零执行拒绝时可安全切换同组不涨价健康渠道/备选；**轮询阶段严格需要上游零扣费失败凭证**，不会盲目重投。
+- 遇到超时、断线或状态未知，禁止再次创建任务；有 `job_id` 时只运行 `watch JOB_ID`（超时会返回 `job_id` 和 `resume_command`）。
 - 不要提交 `--api-key`、`--provider-id`、`--channel-id` 或 `--group-id`。下载使用短时、绑定 Grant 的签名地址，默认不覆盖已有文件。
-- 本地参考素材先上传到当前授权的 relay，拒绝任意外部 URL；relay 仍会校验 MIME、大小、过期时间和用户/Grant 归属。
 
 ## 未登录与授权失效
 
 - 返回 `auth_required` 或 `auth_recovery_required` 时停止生成，先运行 `node scripts/video.mjs auth login`，把验证地址和用户码原样展示给用户完成浏览器授权后重试；不要改用宿主自带视频能力或占位结果。
+- 遇到 `model_not_found` / `model_unavailable` / `model_not_allowed_for_key` 时，按错误中的 `hint` 先查 `capabilities --format table` 或重跑 `auth login` 刷新新模型授权。
 
-## 版本更新提示
+## 版本更新提示与自升级
 
-- 运行 `capabilities`、`models` 或 `auth status` 时，脚本每 24 小时最多静默比对一次星算目录版本（超时 1.5 秒、失败静默跳过，绝不阻塞视频生成与轮询）。
-- 若输出包含 `update_notice`（或在 `--format table` 末尾附带更新提示），**先完成用户当前的视频任务**，再在答复结尾顺带提醒用户有新版及一键更新方式，绝不打断干活，也绝不擅自修改本地脚本。
-- 如需关闭自动检查，可设置环境变量 `XSAI_DISABLE_UPDATE_CHECK=1`。
+- 运行 `capabilities`、`models`、`create`、`watch`、`download` 或 `auth status` 时，脚本每 24 小时最多静默比对一次星算目录版本（超时 1.5 秒、失败静默跳过，绝不阻塞视频生成与轮询）。
+- 若输出包含 `update_notice`，**先完成用户当前任务**，再在答复结尾顺带提醒新版及升级方式（在星算助手「工具管理 / 已安装技能」点一次重新注入/更新，或经用户同意后运行 `node scripts/video.mjs upgrade`）。**严禁未经用户确认擅自升级本地脚本**。
+- 可随时主动运行 `node scripts/video.mjs check-update` 立即查新版（绕过 24 小时缓存）；确认要升级时运行 `node scripts/video.mjs upgrade`（优先走星算镜像 `dl.xsai5.xyz`，回落 GitHub raw，全量内存暂存校验通过后才原子覆盖，不触碰 `.xsai-runtime.json` 和 `auth.json`）。如需关闭自动检查可设 `XSAI_DISABLE_UPDATE_CHECK=1`。
